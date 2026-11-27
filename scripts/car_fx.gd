@@ -9,6 +9,10 @@ extends Node2D
 ## Particles are emitted into world space; this node sits in car space, which
 ## the camera follows (it turns with the car), so the speed lines it draws stay
 ## lined up with the screen. Sounds come from res://audio (tools/generate_sfx.py).
+## The speed lines are rects of one soft-sided texture (`_line_tex`), turned
+## with `draw_set_transform`: rects batch into one draw call and redrawing them
+## builds no buffers, where antialiased `draw_line`s were 18 new polygons a
+## frame (2026-11-26, the user: a low frame rate on desktop).
 
 const TRAIL_POINTS := 16
 const SPEED_LINES := 18
@@ -27,6 +31,7 @@ var _line_dir := Vector2.UP      # which way the world streams past (car space)
 var _since_contact := 1.0
 var _sfx := {}
 var _add: CanvasItemMaterial
+var _line_tex: GradientTexture2D  # clear - white - clear across, for the speed lines
 
 
 func _ready() -> void:
@@ -105,6 +110,10 @@ func _ready() -> void:
 
 	for i in SPEED_LINES:
 		_lines.append([Vector2.ZERO, 0.0])
+	_line_tex = GradientTexture2D.new()
+	_line_tex.gradient = _ramp([Color(1, 1, 1, 0), Color.WHITE, Color.WHITE, Color(1, 1, 1, 0)], [0.0, 0.3, 0.7, 1.0])
+	_line_tex.width = 8
+	_line_tex.height = 1
 	z_index = 5   # the speed lines draw over the road and the car
 
 	for spec in [["scrape", -12.0], ["crash", -2.0], ["boost", -4.0], ["jump", -6.0], ["land", -5.0]]:
@@ -284,6 +293,9 @@ func _draw() -> void:
 	if _line_k <= 0.01:
 		return
 	var color := Color(Palette.TEXT_LIGHT, 0.22 * _line_k)
+	var turn := (-_line_dir).angle() - PI / 2.0   # the rects' +y runs along the line
 	for line in _lines:
 		if line[1] > 0.0:
-			draw_line(line[0], line[0] - _line_dir * line[1] * _line_k, color, 2.0, true)
+			draw_set_transform(line[0], turn)
+			draw_texture_rect(_line_tex, Rect2(-1.5, 0.0, 3.0, line[1] * _line_k), false, color)
+	draw_set_transform_matrix(Transform2D.IDENTITY)

@@ -1,31 +1,43 @@
 extends Node
 ## Autoload singleton that merges keyboard input (desktop) and touch input
-## (Android / on-screen controls) into one steering model the car reads.
+## (the on-screen D-pads) into the inputs the car reads. Both give exactly the
+## same controls, so the leaderboard is fair whatever the device (the user,
+## 2026-11-25). The car drives itself (auto-gas): there is no throttle, brake,
+## drift or reverse to press.
 ##
-## All three steering values are -1..1 targets:
-##   front_steer_input : front wheels  (A / D  or the left thumb pad)
-##   rear_steer_input  : rear  wheels  (Left / Right  or the right thumb pad)
-##   throttle_input    : drive         (+1 = W / pad up, -1 = S / both pads down)
-## `handbrake` is Space or one pad pulled down; `boost` is Shift/C or both pads up.
+##   front_steer_input : front wheels -1..1   (A / D, or the left pad's side arms)
+##   rear_steer_input  : rear  wheels -1..1   (Left / Right, or the right pad's side arms)
+##   boost             : W or Up, or the BOOST arm on top of either pad; held or
+##                       not, one press fires ONE boost when the meter is full
 ##
 ## Keyboard takes priority while a key is held; otherwise the latest touch
-## value (set by TouchControls) is used.
+## value (set by TouchControls) is used. Merged every frame and again before
+## each physics step (this autoload runs ahead of the car), so a press reaches
+## the car on the very next step.
 
 var front_steer_input: float = 0.0
 var rear_steer_input: float = 0.0
-var throttle_input: float = 0.0
-var handbrake: bool = false
 var boost: bool = false
+## Written by the car each frame: the boost meter (1 = a boost is ready to
+## fire) and whether one is burning. The pads light their BOOST arms from them.
+var boost_charge: float = 1.0
+var boost_active: bool = false
 
 # Written by TouchControls; read here each frame.
 var touch_front: float = 0.0
 var touch_rear: float = 0.0
-var touch_throttle: float = 0.0
 var touch_boost: bool = false
-var touch_handbrake: bool = false
 
 
 func _process(_delta: float) -> void:
+	_merge()
+
+
+func _physics_process(_delta: float) -> void:
+	_merge()
+
+
+func _merge() -> void:
 	var kf := 0.0
 	if Input.is_physical_key_pressed(KEY_A):
 		kf -= 1.0
@@ -38,16 +50,7 @@ func _process(_delta: float) -> void:
 	if Input.is_physical_key_pressed(KEY_RIGHT):
 		kr += 1.0
 
-	var kt := 0.0
-	if Input.is_physical_key_pressed(KEY_W):
-		kt += 1.0
-	if Input.is_physical_key_pressed(KEY_S):
-		kt -= 1.0
-
 	front_steer_input = kf if kf != 0.0 else touch_front
 	rear_steer_input = kr if kr != 0.0 else touch_rear
-	throttle_input = kt if kt != 0.0 else touch_throttle
-	handbrake = Input.is_physical_key_pressed(KEY_SPACE) or touch_handbrake
-	# Boost on either Shift (is_key_pressed catches L/R Shift reliably — physical
-	# polling is flaky for modifier keys) or the secondary key, or the touch button.
-	boost = Input.is_key_pressed(KEY_SHIFT) or Input.is_physical_key_pressed(KEY_C) or touch_boost
+	# The boost key on each side mirrors the BOOST arm on each pad.
+	boost = Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP) or touch_boost

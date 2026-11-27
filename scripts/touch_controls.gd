@@ -1,20 +1,30 @@
 extends CanvasLayer
-## On-screen twin thumb pads for touchscreens (multi-touch, drawn in code).
+## On-screen twin pads for touchscreens (multi-touch, drawn in code). They sit
+## still in the bottom corners and work as buttons, exactly like the keyboard
+## (the user, 2026-11-25: the same controls on every device, so the leaderboard
+## is fair). The car drives itself, so the thumbs only steer and boost:
 ##
-##   LEFT pad  -> front wheels      RIGHT pad -> rear wheels   (slide left / right)
-##   push either pad UP        -> accelerate (further = more throttle)
-##   push BOTH pads fully up   -> boost
-##   pull ONE pad down         -> handbrake (drift)
-##   pull BOTH pads down       -> brake, then reverse
+##   LEFT pad  -> front wheels (like A / D)     RIGHT pad -> rear wheels (like <- / ->)
+##   the BOOST arm on top of either pad -> one boost (like W / Up)
 ##
-## Steering is gentle near the middle (the user found the pads too sensitive):
-## a slide needs `STEER_TRAVEL` px for full lock and is curved by `STEER_CURVE`,
-## so a small slide turns the wheels only a little. Up / down keep `TRAVEL`.
+## Fixed buttons, not joysticks (the user: the pads should "stay at a place" and
+## be pressed). A touch near a pad holds that pad until it lifts, and what it
+## presses is where the finger is from the pad's own centre, never from where it
+## landed: on an arm = that arm (full lock, like a key), between the BOOST arm
+## and a side arm = both, on the hub or below it = nothing. Sliding the finger
+## round the pad changes the arms pressed. Pressed arms sink and light in the
+## pad's colour; the BOOST arm is gold while a boost is ready, bright while one
+## burns and fills back up while it recharges (`InputState.boost_charge` /
+## `boost_active`, from the car).
 ##
-## A pad re-centres under the thumb wherever it lands in its half of the lower
-## screen, so "up" always means "up from where you touched". Everything is
-## written into the InputState autoload, so the car treats touch and keyboard
-## identically.
+## Everything is written into the InputState autoload, so the car treats touch
+## and keyboard identically, and written the moment a finger moves (not on the
+## next frame; the user found a lag between a press and the car on a phone).
+## The pads are redrawn only when something on them changes.
+##
+## Size and place (the user, 2026-11-25: "make the buttons bigger", "a bit
+## higher up so it is easier to press"): `PAD_RADIUS` / `ARM`, and they sit
+## `BOTTOM_MARGIN` above the bottom edge, where a thumb rests.
 ##
 ## Godot's own Controls follow a single pointer, which cannot steer two axles
 ## at once; hence the raw InputEventScreenTouch / ScreenDrag handling here.
@@ -23,36 +33,31 @@ extends CanvasLayer
 ## Shown only while `Layout.touch` is true. game.gd calls `set_enabled(false)`
 ## while the race is paused or finished.
 
-const PAD_RADIUS := 62.0       # drawn base ring
-const KNOB_RADIUS := 26.0
-const TRAVEL := 52.0           # thumb travel (px) up or down for full throttle / brake
-const STEER_TRAVEL := 60.0     # thumb travel (px) left or right for full lock
-const STEER_CURVE := 1.7       # > 1 = gentle near the middle; full lock is still full lock
-const STEER_DEADZONE := 0.10
-const UP_DEADZONE := 0.22      # ignore the vertical wobble of a thumb that is only steering
-const DOWN_AT := 0.5           # pull at least this far down to count as "down"
-const BOOST_AT := 0.85         # both pads at least this far up = boost
-const ZONE_TOP := 0.42         # the pads own the screen below this fraction of its height
-const EDGE_MARGIN := 18.0
+const PAD_RADIUS := 86.0       # drawn base ring
+const ARM := 46.0              # each arm, square
+const ARM_OFFSET := 48.0       # from the pad's centre to each arm's centre
+const HUB := 14.0              # a finger this close to the centre presses nothing
+const REACH := 150.0           # a touch this close to a pad's centre takes that pad
+const SPAN_COS := 0.4226       # cos 65 deg: an arm counts within 65 deg of it
+const SIDE_MARGIN := 14.0      # from the screen's side to the pad's ring
+const BOTTOM_MARGIN := 64.0    # from the bottom edge: up where a thumb rests
 const MOUSE_FINGER := 1000     # finger index given to a real mouse (touch indices are small)
 
 
 class Pad:
 	var label: String
 	var color: Color
-	var finger: int = -1             # touch index holding this pad, -1 = free
-	var center: Vector2 = Vector2.ZERO   # where the base is drawn
-	var vec: Vector2 = Vector2.ZERO      # deflection, each axis -1..1 (up is negative y)
-
-	## Where the knob is drawn, relative to the base's centre.
-	func knob_offset() -> Vector2:
-		return Vector2(vec.x * STEER_TRAVEL, vec.y * TRAVEL)
+	var finger: int = -1                 # touch index holding this pad, -1 = free
+	var center: Vector2 = Vector2.ZERO   # fixed, in its bottom corner
+	var press: Vector2 = Vector2.ZERO    # arms pressed: x -1 left / 1 right, y -1 = BOOST, 0 = none
 
 
 var _pads: Array[Pad] = []
 var _surface: Control
 var _enabled: bool = true
 var _chip_box := HudStyle.chip(Palette.SURFACE)   # behind the FRONT / REAR names
+var _arm_boxes: Dictionary = {}                     # "face|lit|held" -> StyleBoxFlat
+var _drawn: Array = []                              # what the pads showed when last drawn
 
 
 func _ready() -> void:
@@ -93,7 +98,7 @@ func _sync_visibility() -> void:
 func _release_all() -> void:
 	for pad in _pads:
 		pad.finger = -1
-		pad.vec = Vector2.ZERO
+		pad.press = Vector2.ZERO
 	_publish()
 
 
@@ -119,86 +124,88 @@ func _input(event: InputEvent) -> void:
 		_drag(MOUSE_FINGER, event.position)
 
 
+## A finger down: it takes the nearest pad within `REACH` (if that pad is free)
+## and presses whatever arm it is on.
 func _press(finger: int, pos: Vector2) -> void:
-	var view := Layout.view_size()
-	if pos.y < view.y * ZONE_TOP:
-		return
-	var pad := _pads[0] if pos.x < view.x * 0.5 else _pads[1]
-	if pad.finger != -1:
+	_place_pads()
+	var pad: Pad = null
+	var nearest := REACH
+	for p in _pads:
+		var dist := pos.distance_to(p.center)
+		if dist <= nearest:
+			nearest = dist
+			pad = p
+	if pad == null or pad.finger != -1:
 		return
 	pad.finger = finger
-	pad.vec = Vector2.ZERO
-	# Keep the whole base on screen even when the thumb lands near an edge.
-	var inset := PAD_RADIUS + 4.0
-	pad.center = pos.clamp(Vector2(inset, inset), view - Vector2(inset, inset))
+	pad.press = pressed_at(pos - pad.center)
+	_publish()   # at once: the car reads it on the next physics step
 
 
 func _drag(finger: int, pos: Vector2) -> void:
 	for pad in _pads:
 		if pad.finger == finger:
-			var offset := pos - pad.center
-			pad.vec = Vector2(offset.x / STEER_TRAVEL, offset.y / TRAVEL).clamp(-Vector2.ONE, Vector2.ONE)
+			pad.press = pressed_at(pos - pad.center)
+	_publish()
 
 
 func _release(finger: int) -> void:
 	for pad in _pads:
 		if pad.finger == finger:
 			pad.finger = -1
-			pad.vec = Vector2.ZERO
+			pad.press = Vector2.ZERO
+	_publish()
+
+
+## The arms a finger at `offset` from a pad's centre presses: x -1 / 1 = left /
+## right, y -1 = BOOST (up), 0 = neither. Between two arms presses both.
+static func pressed_at(offset: Vector2) -> Vector2:
+	if offset.length() < HUB:
+		return Vector2.ZERO
+	var dir := offset.normalized()
+	var x := 0.0
+	if absf(dir.x) >= SPAN_COS:
+		x = signf(dir.x)
+	var y := -1.0 if -dir.y >= SPAN_COS else 0.0
+	return Vector2(x, y)
+
+
+## The pads rest in the bottom corners, lifted off the edge (recomputed so
+## they follow a resize).
+func _place_pads() -> void:
+	var view := Layout.view_size()
+	var x := SIDE_MARGIN + PAD_RADIUS
+	var y := view.y - BOTTOM_MARGIN - PAD_RADIUS
+	_pads[0].center = Vector2(x, y)
+	_pads[1].center = Vector2(view.x - x, y)
 
 
 func _process(_delta: float) -> void:
 	if not visible:
 		return
-	# Idle pads rest in the bottom corners (recomputed so they follow a resize).
-	var view := Layout.view_size()
-	var inset := EDGE_MARGIN + PAD_RADIUS
-	if _pads[0].finger == -1:
-		_pads[0].center = Vector2(inset, view.y - inset)
-	if _pads[1].finger == -1:
-		_pads[1].center = Vector2(view.x - inset, view.y - inset)
+	_place_pads()
 	_publish()
-	_surface.queue_redraw()
+	# Redraw only when what the pads show has changed (a phone has little to spare).
+	var shown := [
+		_pads[0].press, _pads[1].press, _pads[0].finger != -1, _pads[1].finger != -1,
+		_pads[0].center, _pads[1].center, snappedf(InputState.boost_charge, 0.02), InputState.boost_active,
+	]
+	if shown != _drawn:
+		_drawn = shown
+		_surface.queue_redraw()
 
 
-## Translates the two pad deflections into the car's inputs.
+## Translates the arms pressed on the two pads into the car's inputs.
 func _publish() -> void:
-	var front := _pads[0].vec
-	var rear := _pads[1].vec
-	InputState.touch_front = _steer(front.x)
-	InputState.touch_rear = _steer(rear.x)
-
-	var up_front := maxf(0.0, -_past_deadzone(front.y, UP_DEADZONE))
-	var up_rear := maxf(0.0, -_past_deadzone(rear.y, UP_DEADZONE))
-	var down_front := front.y >= DOWN_AT
-	var down_rear := rear.y >= DOWN_AT
-
-	if down_front and down_rear:
-		InputState.touch_throttle = -1.0
-		InputState.touch_handbrake = false
-	else:
-		InputState.touch_throttle = maxf(up_front, up_rear)
-		InputState.touch_handbrake = down_front or down_rear
-	InputState.touch_boost = up_front >= BOOST_AT and up_rear >= BOOST_AT
-
-
-## A pad's left/right deflection (-1..1) as a steering input: 0 inside the
-## deadzone, then curved so it starts gently and still reaches +/-1.
-func _steer(v: float) -> float:
-	var s := _past_deadzone(v, STEER_DEADZONE)
-	return signf(s) * pow(absf(s), STEER_CURVE)
-
-
-## Rescales `v` (-1..1) so it reads 0 inside the deadzone and still reaches +/-1.
-func _past_deadzone(v: float, deadzone: float) -> float:
-	if absf(v) <= deadzone:
-		return 0.0
-	return signf(v) * (absf(v) - deadzone) / (1.0 - deadzone)
+	InputState.touch_front = _pads[0].press.x
+	InputState.touch_rear = _pads[1].press.x
+	InputState.touch_boost = _pads[0].press.y < 0.0 or _pads[1].press.y < 0.0
 
 
 func _draw_pads() -> void:
 	var font := _surface.get_theme_default_font()
-	var braking := InputState.touch_throttle < 0.0
+	var charge := InputState.boost_charge
+	var burning := InputState.boost_active
 	for pad in _pads:
 		var held := pad.finger != -1
 		var c := pad.center
@@ -214,48 +221,80 @@ func _draw_pads() -> void:
 		if held:
 			_surface.draw_arc(c, PAD_RADIUS - 6.0, 0.0, TAU, 64, Color(pad.color, 0.25), 8.0, true)
 		_surface.draw_arc(c, PAD_RADIUS - 2.5, 0.0, TAU, 64, Color(pad.color, 1.0 if held else 0.8), 5.0, true)
-		_draw_chevron(c + Vector2(0, -PAD_RADIUS + 15.0), -1.0, pad.vec.y < -UP_DEADZONE)
-		_draw_chevron(c + Vector2(0, PAD_RADIUS - 15.0), 1.0, pad.vec.y >= DOWN_AT)
+		_surface.draw_circle(c, 11.0, Color(Palette.TEXT_LIGHT, 0.08), true, -1.0, true)   # the hub
 
-		# The knob takes the colour of what the gesture is doing right now.
-		var knob := pad.color
-		if braking:
-			knob = Palette.DANGER
-		elif InputState.touch_boost:
-			knob = Palette.GOLD_BRIGHT
-		elif pad.vec.y >= DOWN_AT:
-			knob = Palette.WARNING
-		var at := c + pad.knob_offset()
-		var alpha := 0.96 if held else 0.7
-		HudStyle.draw_glow(_surface, at + Vector2(0, 6.0), KNOB_RADIUS * 1.5, Color(Palette.BLACK, 0.55))
-		if held:
-			HudStyle.draw_glow(_surface, at, KNOB_RADIUS * 1.9, Color(knob, 0.45))
-		# The knob: INK lip and rim, a darker edge, then the face.
-		_surface.draw_circle(at + Vector2(0, 4.0), KNOB_RADIUS + 2.5, Color(Palette.INK, alpha), true, -1.0, true)
-		_surface.draw_circle(at, KNOB_RADIUS + 2.5, Color(Palette.INK, alpha), true, -1.0, true)
-		_surface.draw_circle(at, KNOB_RADIUS, Color(knob.darkened(0.2), alpha), true, -1.0, true)
-		_surface.draw_circle(at + Vector2(0, -1.5), KNOB_RADIUS - 3.5, Color(knob, alpha), true, -1.0, true)
-		# A highlight toward the top, as if lit from above.
-		HudStyle.draw_glow(
-			_surface, at + Vector2(0, -KNOB_RADIUS * 0.34), KNOB_RADIUS * 0.62, Color(Palette.TEXT_LIGHT, 0.45 * alpha)
+		# The steering arms, lit in the pad's colour while pressed, and the BOOST
+		# arm on top.
+		_draw_arm(c + Vector2(-ARM_OFFSET, 0), Vector2.LEFT, pad.press.x < 0.0, pad.color, held)
+		_draw_arm(c + Vector2(ARM_OFFSET, 0), Vector2.RIGHT, pad.press.x > 0.0, pad.color, held)
+		_draw_boost_arm(c + Vector2(0, -ARM_OFFSET), pad.press.y < 0.0, held, charge, burning)
+
+		# The pad's name on a cream chip just above it.
+		var text_w := font.get_string_size(pad.label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var chip := Rect2(c.x - text_w * 0.5 - 12.0, c.y - PAD_RADIUS - 34.0, text_w + 24.0, 22.0)
+		_surface.draw_style_box(_chip_box, chip)
+		_surface.draw_string(
+			font, Vector2(chip.position.x, chip.position.y + 16.0), pad.label,
+			HORIZONTAL_ALIGNMENT_CENTER, chip.size.x, 14, Palette.TEXT
 		)
 
-		if not held:
-			# The pad's name on a cream chip just above it.
-			var text_w := font.get_string_size(pad.label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-			var chip := Rect2(c.x - text_w * 0.5 - 12.0, c.y - PAD_RADIUS - 34.0, text_w + 24.0, 22.0)
-			_surface.draw_style_box(_chip_box, chip)
-			_surface.draw_string(
-				font, Vector2(chip.position.x, chip.position.y + 16.0), pad.label,
-				HORIZONTAL_ALIGNMENT_CENTER, chip.size.x, 13, Palette.TEXT
-			)
+
+## The INK-rimmed key face for an arm: `face` when up, `lit` sinks it onto its
+## lip. Cached by look.
+func _arm_box(face: Color, lit: bool) -> StyleBoxFlat:
+	var key := "%s|%s" % [face.to_html(), lit]
+	var box: StyleBoxFlat = _arm_boxes.get(key)
+	if box == null:
+		box = StyleBoxFlat.new()
+		box.bg_color = face
+		box.border_color = Palette.INK
+		box.set_border_width_all(2)
+		box.border_width_bottom = 2 if lit else 5
+		box.set_corner_radius_all(8)
+		box.anti_aliasing = true
+		_arm_boxes[key] = box
+	return box
 
 
-## A thin arrowhead centred on `at`, pointing up (dir -1) or down (dir +1).
-func _draw_chevron(at: Vector2, dir: float, lit: bool) -> void:
-	_surface.draw_polyline(
-		PackedVector2Array([
-			at + Vector2(-8.0, -4.0 * dir), at + Vector2(0, 4.0 * dir), at + Vector2(8.0, -4.0 * dir)
-		]),
-		Palette.TEXT_LIGHT if lit else Color(Palette.TEXT_LIGHT, 0.35), 2.5, true
-	)
+func _arm_rect(at: Vector2, lit: bool) -> Rect2:
+	return Rect2(at - Vector2(ARM, ARM) * 0.5 + Vector2(0, 2.0 if lit else 0.0), Vector2(ARM, ARM))
+
+
+## A chevron in the middle of `rect`, pointing `dir`.
+func _chevron(rect: Rect2, dir: Vector2, ink: Color, nudge := 0.0) -> void:
+	var tip := rect.get_center() + dir * (5.0 + nudge) + Vector2(0, -1.5)
+	var across := Vector2(-dir.y, dir.x)
+	_surface.draw_polyline(PackedVector2Array([
+		tip - dir * 8.5 + across * 9.0, tip, tip - dir * 8.5 - across * 9.0,
+	]), ink, 3.4, true)
+
+
+## A steering arm at `at`: a cream key with a chevron pointing `dir`; pressed
+## (`lit`), it sinks onto its lip and takes `color`. Fainter while no thumb is
+## on the pad.
+func _draw_arm(at: Vector2, dir: Vector2, lit: bool, color: Color, held: bool) -> void:
+	var face := color if lit else Color(Palette.SURFACE, 0.92 if held else 0.7)
+	var rect := _arm_rect(at, lit)
+	_surface.draw_style_box(_arm_box(face, lit), rect)
+	var ink := HudStyle.text_on(color) if lit else Color(Palette.INK, 0.9 if held else 0.6)
+	_chevron(rect, dir, ink)
+
+
+## The BOOST arm: gold with a double chevron while a boost is ready, bright
+## while one burns (sunk while pressed), and while it recharges a faded key
+## that fills with gold from the bottom as `charge` (0..1) comes back.
+func _draw_boost_arm(at: Vector2, lit: bool, held: bool, charge: float, burning: bool) -> void:
+	var charged := charge >= 1.0 or burning
+	var face := Palette.GOLD_BRIGHT if burning or (lit and charged) else (Palette.GOLD if charged else Color(Palette.SURFACE, 0.55))
+	var sunk := lit and charged
+	var rect := _arm_rect(at, sunk)
+	_surface.draw_style_box(_arm_box(face, sunk), rect)
+	if not charged and charge > 0.0:
+		var inner := rect.grow(-2.0)
+		inner.size.y -= 3.0   # above the lip
+		var h := inner.size.y * charge
+		var fill := Rect2(inner.position.x, inner.end.y - h, inner.size.x, h)
+		_surface.draw_rect(fill, Color(Palette.GOLD, 0.45 if held else 0.35))
+	var ink := Palette.INK if charged else Color(Palette.INK, 0.5)
+	_chevron(rect, Vector2.UP, ink, 4.5)
+	_chevron(rect, Vector2.UP, ink, -4.0)

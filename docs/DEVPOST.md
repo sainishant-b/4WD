@@ -40,15 +40,19 @@ puzzle of when to pivot and when to crab.
   circuits added up, lowest total first) and a board per circuit, each row with the player's
   Reddit avatar. Players can opt in to show
   their streak as their user flair in the subreddit ("🔥 4-day streak").
+- **Next steps on Reddit, each one tap:** SHARE your time, COMMENT it from your account (with
+  your own words if you like; plain times go under the day's pinned times thread), JOIN the
+  subreddit, or LOG IN TO RANK when logged out (the run you just did counts after you log in).
 - **Five strikes:** the fifth wall hit ends the race, so every corner matters.
 - **Small, smooth touches:** start lights, a striped curtain between screens, a tyre rolling
-  along the loading bar, a car dot lapping today's track on the post, buttons that press and
+  along the loading bar, a racer lapping today's track on the post, buttons that press and
   click, and a phone buzz on a crash.
 - **Boost pads:** gold chevron pads fling you down the straights.
 - **A night circuit:** dark asphalt under street lamps, glowing limit lines, a grandstand and a
   lit gantry at the start; sparks off the walls, light trails, speed lines and a sound for each.
 - **Made for phones:** a portrait layout and two thumb pads (left pad = front wheels, right pad
-  = rear wheels; push up to drive, both up to boost, pull down to drift or brake). Keyboard on
+  = rear wheels, fixed buttons, a BOOST arm on each). The car drives itself, so a phone
+  and a keyboard have exactly the same controls and the leaderboard is fair. Keyboard on
   desktop.
 - **Instant post:** the post itself is a tiny HTML page (today's track drawn as a picture, your
   best, rank and streak); the game engine only downloads when you tap Drive.
@@ -92,7 +96,7 @@ puzzle of when to pivot and when to crab.
 
 ### What's next
 
-*[e.g. user flair for streaks, posting your time as a comment, new circuits]*
+*[e.g. new circuits, a ghost of your best lap]*
 
 ## What changed since 11 Nov 2026 (the project existed before the hackathon)
 
@@ -129,5 +133,5 @@ Godot 4, GDScript, Devvit Web, TypeScript, Hono, Devvit redis, esbuild
 
 - *[Played on a phone in the Reddit app: the engine loads and the pads work.]*
 - *[Logged-out play works.]*
-- *[The subreddit is public with fewer than 200 members, or dr-admin-approve is installed.]*
+- *[The subreddit is public with fewer than 200 members, or devvit-dev-bot is installed.]*
 - *[Not published with `devvit publish`.]*

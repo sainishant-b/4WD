@@ -6,7 +6,9 @@ extends SceneTree
 #   - letting go of a tap of full lock straightens the wheels at once and the
 #     car stops turning soon after (no long spin on),
 #   - holding a turn never speeds the car up,
-#   - the steering, the pivot (axles opposed) and the handbrake still turn it.
+#   - the steering and the pivot (axles opposed) still turn it,
+#   - it drives itself (no throttle since 2026-11-25) and a boost is one burst
+#     per press.
 # Run:
 #   godot --headless --fixed-fps 60 --path . -s tests/handling_test.gd
 # Run it after touching the steering, tyre or traction code in car.gd.
@@ -34,11 +36,10 @@ func _frames(n: int) -> void:
 		await physics_frame
 
 
-func _steer_input(front: float, rear: float, throttle: float, handbrake := false) -> void:
+func _steer_input(front: float, rear: float, boost := false) -> void:
 	_input.touch_front = front
 	_input.touch_rear = rear
-	_input.touch_throttle = throttle
-	_input.touch_handbrake = handbrake
+	_input.touch_boost = boost
 
 
 func _speed() -> float:
@@ -57,14 +58,14 @@ func _fresh_car(level: Dictionary) -> void:
 	_car.max_speed = level["max_speed"]
 	_car.accel_force = level["accel_force"]
 	floor_node.add_child(_car)
-	_steer_input(0.0, 0.0, 1.0)
+	_steer_input(0.0, 0.0)
 	await _frames(420)
 
 
 ## Holds the given steering for `hold` s; returns the degrees turned meanwhile.
-func _hold(front: float, rear: float, hold: float, handbrake := false) -> float:
+func _hold(front: float, rear: float, hold: float) -> float:
 	var h0: float = _car.rotation
-	_steer_input(front, rear, 1.0, handbrake)
+	_steer_input(front, rear)
 	await _frames(int(hold * 60.0))
 	return rad_to_deg(absf(wrapf(_car.rotation - h0, -PI, PI)))
 
@@ -73,7 +74,7 @@ func _hold(front: float, rear: float, hold: float, handbrake := false) -> float:
 ## 5 deg/s, degrees turned after letting go].
 func _release() -> Array:
 	var h0: float = _car.rotation
-	_steer_input(0.0, 0.0, 1.0)
+	_steer_input(0.0, 0.0)
 	var straight := INF
 	var stopped := INF
 	for i in 90:
@@ -94,7 +95,7 @@ func _run() -> void:
 		print("%s (cruise and steering)" % level["name"])
 		await _fresh_car(level)
 		var cruise: float = _car.cruise_speed()
-		_check("it cruises at the speed cruise_speed() says", absf(_speed() - cruise) < cruise * 0.03,
+		_check("with no pedal pressed it drives itself up to cruise_speed()", absf(_speed() - cruise) < cruise * 0.03,
 			"%.0f vs %.0f px/s" % [_speed(), cruise])
 		_check("lock is full when stopped and high_speed_lock at cruise",
 			is_equal_approx(_car.lock_factor(0.0), 1.0)
@@ -131,14 +132,30 @@ func _run() -> void:
 			"%.1f vs %.1f deg in 0.3 s" % [pivot, front_only])
 
 		await _frames(90)
-		var plain: float = await _hold(1.0, 0.0, 0.5)
-		await _release()
-		await _frames(90)
-		var drift: float = await _hold(1.0, 0.0, 0.5, true)
-		await _release()
-		_check("the handbrake swings the car round further", drift > plain,
-			"%.1f vs %.1f deg in 0.5 s" % [drift, plain])
+		var meter_full: bool = is_equal_approx(_car.boost_meter, 1.0)
+		_steer_input(0.0, 0.0, true)
+		await _frames(30)
+		var boosted: float = _speed()
+		var burning: bool = _car._boosting
+		await _frames(60)   # still held, past the boost's end
+		var again: bool = _car._boosting
+		_steer_input(0.0, 0.0, false)
+		await _frames(2)
+		_steer_input(0.0, 0.0, true)   # a new press, meter not refilled yet
+		await _frames(3)
+		var early: bool = _car._boosting
+		_steer_input(0.0, 0.0, false)
+		_check("one press = one boost past the cruise", meter_full and burning and boosted > cruise * 1.1,
+			"%.0f vs cruise %.0f px/s" % [boosted, cruise])
+		_check("holding it does not fire another, nor does a press before it refills",
+			not again and not early, "held: %s, early: %s" % [again, early])
+		var refill_frames := 0
+		while _car.boost_meter < 1.0 and refill_frames < 60 * 10:
+			await physics_frame
+			refill_frames += 1
+		_check("the meter refills in boost_recharge s", absf(refill_frames / 60.0 - _car.boost_recharge) < 1.3,
+			"%.1f s (from the end of the boost: %.1f)" % [refill_frames / 60.0, _car.boost_recharge])
 
-	_steer_input(0.0, 0.0, 0.0)
+	_steer_input(0.0, 0.0)
 	print("handling: ", "all passed" if _failures == 0 else "%d FAILED" % _failures)
 	quit(1 if _failures > 0 else 0)

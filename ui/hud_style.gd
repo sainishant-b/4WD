@@ -30,21 +30,23 @@ const ICON_BOARD := "M4 20h16M6 20v-6h4v6M10 20V8h4v12M14 20v-9h4v9"
 const ICON_CLOCK := "M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18zM12 7v5l3 2"
 
 # The controls, as (key caps, action) pairs. "<" ">" "^" "v" are drawn arrows.
+# The car drives itself, so both lists are only steering, boost and pause, and
+# they match key for arm (the user, 2026-11-25: the same game on every device).
 const KEYBOARD_LEGEND := [
-	[["W", "S"], "DRIVE"], [["A", "D"], "FRONT"], [["<", ">"], "REAR"],
-	[["SHIFT"], "BOOST"], [["SPACE"], "DRIFT"], [["ESC"], "PAUSE"],
+	[["A", "D"], "FRONT"], [["<", ">"], "REAR"],
+	[["W", "/", "^"], "BOOST"], [["ESC"], "PAUSE"],
 ]
 # On touch a cap is a thumb pad, drawn like the real one (`pad_icon()`): "F" =
-# the left (front, red) pad, "R" = the right (rear, gold) one, then which way its
-# knob goes. Between two pads "/" means either one, "+" means both at once.
+# the left (front, red) pad, "R" = the right (rear, gold) one, then which arm to
+# press ("^" = its BOOST arm). Between two pads "/" means either one.
 const TOUCH_LEGEND := [
-	[["F^", "/", "R^"], "DRIVE"], [["F^", "+", "R^"], "BOOST"],
-	[["Fv", "/", "Rv"], "DRIFT"], [["Fv", "+", "Rv"], "BRAKE"],
+	[["F<>"], "FRONT"], [["R<>"], "REAR"], [["F^", "/", "R^"], "BOOST"],
 ]
 
 static var _glow: GradientTexture2D
 static var _vignette: GradientTexture2D
 static var _rim: GradientTexture2D
+static var _disc: ImageTexture
 static var _icons := {}
 
 
@@ -373,13 +375,14 @@ static func cap(token: String, font_size: int) -> Control:
 	return key
 
 
-## A little copy of a thumb pad (touch_controls.gd), `side` px across: a deep
-## blue well ringed in the pad's colour (`tint`: POP = left/front, GOLD =
-## right/rear) and its knob in the same colour. For "^" "v" "<" ">" the knob is
-## pushed that way with a white chevron behind it; for "<>" (slide either way)
-## it sits in the middle between two chevrons.
+## A thumb pad as a small icon, drawn like the real one (touch_controls.gd): a
+## deep well in a ring of the pad's colour (`tint`) holding its three arms
+## (steer left / right, BOOST on top), the one(s) to press lit: a side arm in
+## the pad's colour, the BOOST arm gold. `token` is "<>" (left or right: both
+## side arms lit), "<", ">" or "^" (BOOST). `side` is its width in px.
 static func pad_icon(token: String, side: float, tint: Color) -> Control:
-	var dirs := {"<": Vector2.LEFT, ">": Vector2.RIGHT, "^": Vector2.UP, "v": Vector2.DOWN}
+	var lit: Array = {"<>": [Vector2.LEFT, Vector2.RIGHT], "<": [Vector2.LEFT], ">": [Vector2.RIGHT],
+		"^": [Vector2.UP]}.get(token, [])
 	var icon := Control.new()
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	icon.custom_minimum_size = Vector2(side, side + 2.0)   # + the lip
@@ -390,32 +393,21 @@ static func pad_icon(token: String, side: float, tint: Color) -> Control:
 		icon.draw_circle(c, r, Palette.INK, true, -1.0, true)
 		icon.draw_circle(c, r - 2.0, Palette.BG_RAISED, true, -1.0, true)
 		icon.draw_arc(c, r - 3.5, 0.0, TAU, 40, tint, 3.0, true)
-		var room := r - 5.0          # inside the ring
-		var chev := side * 0.095     # chevron size
-		var knob_r := side * 0.19
-		var at := c
-		if dirs.has(token):
-			var dir: Vector2 = dirs[token]
-			at = c + dir * (room - knob_r)
-			# Its tip clears the knob's INK rim (knob_r + 1.5) by 1.5 px.
-			var back := knob_r + 1.5 - (room - knob_r) + 1.5
-			_chevron(icon, c - dir * back, dir, chev)
-		else:
-			knob_r = side * 0.15
-			_chevron(icon, c + Vector2.LEFT * (room - 0.5), Vector2.LEFT, chev)
-			_chevron(icon, c + Vector2.RIGHT * (room - 0.5), Vector2.RIGHT, chev)
-		icon.draw_circle(at, knob_r + 1.5, Palette.INK, true, -1.0, true)
-		icon.draw_circle(at, knob_r, tint, true, -1.0, true)
+		var arm := side * 0.24
+		var reach := side * 0.25
+		for dir: Vector2 in [Vector2.UP, Vector2.LEFT, Vector2.RIGHT]:
+			var box := Rect2(c + dir * reach - Vector2(arm, arm) * 0.5, Vector2(arm, arm))
+			var on: bool = dir in lit
+			var sb := StyleBoxFlat.new()
+			var lit_color := Palette.GOLD if dir == Vector2.UP else tint
+			sb.bg_color = lit_color if on else Color(Palette.SURFACE, 0.85)
+			sb.border_color = Palette.INK
+			sb.set_border_width_all(1)
+			sb.set_corner_radius_all(int(arm * 0.28))
+			sb.anti_aliasing = true
+			icon.draw_style_box(sb, box)
 	)
 	return icon
-
-
-## A white chevron with its tip at `tip`, pointing along `dir`.
-static func _chevron(item: CanvasItem, tip: Vector2, dir: Vector2, size: float) -> void:
-	var across := Vector2(-dir.y, dir.x)
-	item.draw_polyline(PackedVector2Array([
-		tip - dir * size + across * size, tip, tip - dir * size - across * size,
-	]), Palette.TEXT_LIGHT, 2.0, true)
 
 
 ## Draws a soft round glow (or, with a dark colour, a soft shadow) on `item`.
@@ -423,6 +415,43 @@ static func draw_glow(item: CanvasItem, centre: Vector2, radius: float, color: C
 	item.draw_texture_rect(
 		glow(), Rect2(centre - Vector2(radius, radius), Vector2(radius, radius) * 2.0), false, color
 	)
+
+
+## A white disc with a soft one-texel rim (64 px, mipmapped), for drawing many
+## small circles as textured rects: the renderer batches rects that share a
+## texture into one draw call, where every `draw_circle` is a polygon (a draw
+## call) and an antialiased one adds a line (another). The track's lamps, tyre
+## stacks, crowd and distant lights cost ~900 draw calls a frame that way on
+## 2026-11-25 (the user: low frame rate on phones). Draw with `draw_disc()` on
+## a node whose `texture_filter` is TEXTURE_FILTER_LINEAR_WITH_MIPMAPS.
+static func disc() -> Texture2D:
+	if _disc == null:
+		const S := 64
+		var img := Image.create(S, S, false, Image.FORMAT_RGBA8)
+		var c := (S - 1) * 0.5
+		var r := S * 0.5 - 1.0
+		for y in S:
+			for x in S:
+				var d := Vector2(x - c, y - c).length()
+				img.set_pixel(x, y, Color(1, 1, 1, clampf(r - d + 0.5, 0.0, 1.0)))
+		img.generate_mipmaps()
+		_disc = ImageTexture.create_from_image(img)
+	return _disc
+
+
+## A smooth filled circle via `disc()` (batches; see there).
+static func draw_disc(item: CanvasItem, centre: Vector2, radius: float, color: Color) -> void:
+	item.draw_texture_rect(
+		disc(), Rect2(centre - Vector2(radius, radius), Vector2(radius, radius) * 2.0), false, color
+	)
+
+
+## A thick round-capped line from `a` to `b` as a row of overlapping discs, so
+## it batches with them (an antialiased `draw_line` is a draw call of its own).
+static func draw_disc_line(item: CanvasItem, a: Vector2, b: Vector2, half_width: float, color: Color) -> void:
+	var steps := maxi(1, ceili(a.distance_to(b) / maxf(half_width * 0.6, 0.5)))
+	for k in steps + 1:
+		draw_disc(item, a.lerp(b, float(k) / steps), half_width, color)
 
 
 ## The shared menu background: saturated cobalt with wide diagonal stripes a

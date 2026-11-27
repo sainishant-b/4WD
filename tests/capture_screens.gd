@@ -1,6 +1,6 @@
 extends SceneTree
 # Regenerates docs/screenshots/*.png: the race HUD (start lights, a boost pad, a
-# wall-hit warning, game over, the hairpin levels), the screen-change curtain, a
+# wall-hit warning, game over, the hairpin levels, stuck with RESTART up), the screen-change curtain, a
 # NEW BEST results card, and every menu (main menu, settings,
 # How to Play, level select, and as shown inside a Reddit post today's circuit,
 # the results card and the leaderboard), at
@@ -99,6 +99,10 @@ func _ram(level: int, fraction: float) -> void:
 	var line: PackedVector2Array = _builder.centerline(_game.get_level(level)["track"])
 	var idx := int(line.size() * fraction)
 	var along: Vector2 = _builder.tangent(line, idx)
+	# The car drives itself: park it clear of the walls a moment first, so this
+	# is a new hit rather than the tail of the last one.
+	_place(level, fraction)
+	await _frames(24)
 	var before: int = current_scene._wall_touches
 	car.position = line[idx]
 	car.rotation = along.angle() + PI / 2.0 + 0.6
@@ -183,7 +187,7 @@ func _menus(prefix: String) -> void:
 	reddit.transport = _fake_server
 	reddit.avatar_transport = _fake_avatar
 	reddit.apply_init({"username": "local_driver", "day": 4, "levelId": _game.level_id(3),
-		"avatar": "https://i.redd.it/snoovatar/avatars/local_driver.png"})
+		"avatar": "https://i.redd.it/snoovatar/avatars/local_driver.png", "subreddit": "fourwd"})
 	change_scene_to_file("res://scenes/LevelSelect.tscn")   # Reddit: today's circuit only
 	await _frames(6)
 	await _shot(prefix + "-todays-circuit")
@@ -211,6 +215,7 @@ func _menus(prefix: String) -> void:
 func _run() -> void:
 	_layout = root.get_node("/root/Layout")
 	_game = root.get_node("/root/Game")
+	_game.auto_pause = false   # this hidden window's focus comes and goes; no player here
 	_builder = load("res://scripts/track_builder.gd")
 
 	# ---- Phone (2x), touch ----
@@ -221,28 +226,31 @@ func _run() -> void:
 		await _frames(1)   # the opening curtain, which waits for a first scene
 	_touch(5, Vector2(200, 300), true)      # any touch switches the UI to touch mode
 	_touch(5, Vector2(200, 300), false)
+	# A newcomer's moves hint under the car (only a save with fewer than two
+	# finishes shows it in play); gone again before GO.
+	current_scene.get_node("HUD").show_moves_hint(1.4)
 	await _frames(70)
 	await _shot("mobile-countdown")
-	await _frames(180)                      # past GO
+	while current_scene._state == current_scene.State.COUNTDOWN:
+		await _frames(1)                    # GO: the car drives itself from here
 
-	var view: Vector2 = _layout.view_size()
-	var left := Vector2(90, view.y - 110)
-	var right := Vector2(view.x - 90, view.y - 110)
-	_touch(0, left, true)
-	_touch(1, right, true)
-	_drag(0, left + Vector2(10, -60))
-	_drag(1, right + Vector2(0, -60))
-	await _frames(26)
-	await _shot("mobile-race")              # both pads up: boosting
+	# The car drives itself; the thumbs steer and boost (fixed pads, pressed).
+	var pads: Array = current_scene.get_node("TouchControls")._pads
+	var left: Vector2 = pads[0].center
+	var right: Vector2 = pads[1].center
+	var track: Dictionary = _game.get_level(0)["track"]
+	_touch(1, right + Vector2(0, -48), true)   # BOOST, from GO
+	await _frames(40)
+	_touch(0, left + Vector2(-48, 0), true)    # then a touch of front wheels left
+	await _frames(5)
+	await _shot("mobile-race")              # steering and boosting
 	_touch(0, Vector2.ZERO, false)
 	_touch(1, Vector2.ZERO, false)
 
 	# Level 1's second boost pad.
-	var track: Dictionary = _game.get_level(0)["track"]
 	await _approach(0, track["boost_pads"][1], 140.0, 260.0)
 	await _frames(22)
 	await _shot("mobile-boost-pad")
-	await _frames(60)
 
 	await _ram(0, 0.20)
 	await _shot("mobile-wall-warning")
@@ -259,6 +267,20 @@ func _run() -> void:
 		_place(spec[0], spec[1])
 		await _frames(40)
 		await _shot(spec[2])
+
+	# Stuck nose-in against a wall: RESTART comes up (casual: no hit limit).
+	_game.casual = true
+	await _race(0, 200)
+	var car = get_first_node_in_group("car")
+	var line: PackedVector2Array = _builder.centerline(_game.get_level(0)["track"])
+	var at := int(line.size() * 0.3)
+	var along: Vector2 = _builder.tangent(line, at)
+	car.position = line[at]
+	car.rotation = Vector2(-along.y, along.x).angle() + PI / 2.0
+	car.velocity = Vector2.ZERO
+	await _frames(230)
+	await _shot("mobile-stuck")
+	_game.casual = false
 
 	await _menus("mobile")
 

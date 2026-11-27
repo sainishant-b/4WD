@@ -8,10 +8,17 @@ extends Control
 ## (the next one in gold, pulsing) and the player's car in red. game.gd feeds
 ## it through the HUD: `set_track()` once, then `set_next_gate()` and
 ## `set_car()` as the race runs.
+##
+## The map itself is drawn only when the track, its size or the next gate
+## changes (2026-11-26, the user: a low frame rate on desktop; redrawing the
+## whole circuit every frame cost ~4 ms through the browser's WebGL). The car
+## arrow and the next gate's marker are child nodes drawn once and moved,
+## turned and pulsed by their transforms.
 
 const PADDING := 15.0      # clear space between the panel edge and the track
 const SCREEN_INSET := 6.0  # cream rim round the deep-blue screen
 const STRIDE := 2          # draw every Nth centre-line point (plenty at this size)
+const GATE_GLOW := 13.0    # the next gate's glow radius at the top of its pulse
 
 var _world_line := PackedVector2Array()
 var _world_gates := PackedVector2Array()
@@ -26,12 +33,28 @@ var _heading: float = 0.0
 var _has_car: bool = false
 var _panel: StyleBoxFlat
 var _screen: StyleBoxFlat
+var _gate_mark: Node2D     # the next gate: gold dot ...
+var _gate_glow: Node2D     # ... and its pulsing glow (behind it)
+var _car_mark: Node2D      # the car's arrow, pointing up when unturned
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_panel = HudStyle.panel(12)
 	_screen = HudStyle.pill(Palette.BG_RAISED, 8)
+
+	_gate_mark = Node2D.new()
+	_gate_mark.draw.connect(_draw_gate_mark)
+	_gate_glow = Node2D.new()
+	_gate_glow.show_behind_parent = true
+	_gate_glow.draw.connect(func() -> void:
+		HudStyle.draw_glow(_gate_glow, Vector2.ZERO, GATE_GLOW, Color(Palette.GOLD, 0.55)))
+	_gate_mark.add_child(_gate_glow)
+	add_child(_gate_mark)
+	_car_mark = Node2D.new()
+	_car_mark.draw.connect(_draw_car_mark)
+	add_child(_car_mark)
+	_place_marks()
 
 
 func _notification(what: int) -> void:
@@ -40,8 +63,10 @@ func _notification(what: int) -> void:
 
 
 func _process(_delta: float) -> void:
-	if _next >= 0 and is_visible_in_tree():
-		queue_redraw()   # keeps the next gate pulsing, even before GO
+	if _gate_mark.visible and is_visible_in_tree():
+		# Keeps the next gate pulsing, even before GO.
+		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 5.0)
+		_gate_glow.scale = Vector2.ONE * (9.0 + pulse * 4.0) / GATE_GLOW
 
 
 ## `centerline` and `gates` are in world space; gate 0 is the start/finish line.
@@ -52,8 +77,11 @@ func set_track(centerline: PackedVector2Array, gates: PackedVector2Array) -> voi
 
 
 func set_next_gate(index: int) -> void:
+	if index == _next:
+		return
 	_next = index
-	queue_redraw()
+	_place_marks()
+	queue_redraw()   # the gate dots: the new next one is the gold marker instead
 
 
 ## `heading` is the car's rotation (0 = pointing up, as everywhere else).
@@ -61,11 +89,25 @@ func set_car(world_pos: Vector2, heading: float) -> void:
 	_car = world_pos
 	_heading = heading
 	_has_car = true
-	queue_redraw()
+	_place_marks()
 
 
 func _to_map(world: Vector2) -> Vector2:
 	return _origin + world * _scale
+
+
+## Puts the gate marker and the car arrow where they belong (no redrawing).
+func _place_marks() -> void:
+	if _gate_mark == null:
+		return
+	var mapped := _line.size() >= 3
+	_gate_mark.visible = mapped and _next >= 0 and _next < _gates.size()
+	if _gate_mark.visible:
+		_gate_mark.position = _gates[_next]
+	_car_mark.visible = mapped and _has_car
+	if _car_mark.visible:
+		_car_mark.position = _to_map(_car)
+		_car_mark.rotation = _heading
 
 
 ## Scales the circuit to fill the panel (keeping its proportions) and centres it.
@@ -73,6 +115,7 @@ func _refit() -> void:
 	_line = PackedVector2Array()
 	_gates = PackedVector2Array()
 	if _world_line.size() < 3 or size.x <= PADDING * 2.0 or size.y <= PADDING * 2.0:
+		_place_marks()
 		queue_redraw()
 		return
 	var bounds := Rect2(_world_line[0], Vector2.ZERO)
@@ -96,6 +139,7 @@ func _refit() -> void:
 				best = d
 				at = i
 		_start_dir = (_world_line[(at + 1) % n] - _world_line[(at - 1 + n) % n]).normalized()
+	_place_marks()
 	queue_redraw()
 
 
@@ -109,8 +153,7 @@ func _draw() -> void:
 	draw_polyline(_line, Palette.TEXT_LIGHT, 5.5, true)
 	draw_polyline(_line, Palette.TRACK, 3.0, true)
 
-	# Gates still to come this lap are small dots; the next one glows gold.
-	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 5.0)
+	# Gates still to come this lap are small dots; the next one is `_gate_mark`.
 	for i in _gates.size():
 		if i == 0 or i == _next:
 			continue
@@ -121,21 +164,22 @@ func _draw() -> void:
 		var across := Vector2(-_start_dir.y, _start_dir.x) * 5.0
 		draw_line(_gates[0] - across, _gates[0] + across, Palette.BLACK, 2.5, true)
 
-	if _next >= 0 and _next < _gates.size():
-		var g := _gates[_next]
-		HudStyle.draw_glow(self, g, 9.0 + pulse * 4.0, Color(Palette.GOLD, 0.55))
-		draw_circle(g, 3.6, Palette.INK, true, -1.0, true)
-		draw_circle(g, 2.6, Palette.GOLD, true, -1.0, true)
 
-	# The car: a red arrow with a white rim, pointing where the car points.
-	if _has_car:
-		var at := _to_map(_car)
-		var fwd := Vector2.from_angle(_heading - PI / 2.0)
-		var side := Vector2(-fwd.y, fwd.x)
-		HudStyle.draw_glow(self, at, 11.0, Color(Palette.POP, 0.5))
-		var rim := PackedVector2Array([at + fwd * 7.5, at - fwd * 5.0 + side * 5.5, at - fwd * 2.0, at - fwd * 5.0 - side * 5.5])
-		var body := PackedVector2Array([at + fwd * 5.5, at - fwd * 3.6 + side * 3.8, at - fwd * 1.6, at - fwd * 3.6 - side * 3.8])
-		draw_colored_polygon(rim, Palette.TEXT_LIGHT)
-		rim.append(rim[0])
-		draw_polyline(rim, Palette.TEXT_LIGHT, 1.0, true)   # feathers the polygon's edge
-		draw_colored_polygon(body, Palette.POP)
+## The next gate: a gold dot ringed in INK (its glow is `_gate_glow`).
+func _draw_gate_mark() -> void:
+	_gate_mark.draw_circle(Vector2.ZERO, 3.6, Palette.INK, true, -1.0, true)
+	_gate_mark.draw_circle(Vector2.ZERO, 2.6, Palette.GOLD, true, -1.0, true)
+
+
+## The car: a red arrow with a white rim, pointing up (the node turns it).
+func _draw_car_mark() -> void:
+	var c := _car_mark
+	var fwd := Vector2.UP
+	var side := Vector2.RIGHT
+	HudStyle.draw_glow(c, Vector2.ZERO, 11.0, Color(Palette.POP, 0.5))
+	var rim := PackedVector2Array([fwd * 7.5, -fwd * 5.0 + side * 5.5, -fwd * 2.0, -fwd * 5.0 - side * 5.5])
+	var body := PackedVector2Array([fwd * 5.5, -fwd * 3.6 + side * 3.8, -fwd * 1.6, -fwd * 3.6 - side * 3.8])
+	c.draw_colored_polygon(rim, Palette.TEXT_LIGHT)
+	rim.append(rim[0])
+	c.draw_polyline(rim, Palette.TEXT_LIGHT, 1.0, true)   # feathers the polygon's edge
+	c.draw_colored_polygon(body, Palette.POP)

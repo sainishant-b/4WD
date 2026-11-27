@@ -68,6 +68,10 @@ export type InitResponse = {
   nextCircuitInMs: number;
   /** True when the viewer has opted in to showing their streak as user flair. */
   flairOn: boolean;
+  /** True once the viewer tapped JOIN on a results card (the card stops offering it). */
+  joined: boolean;
+  /** The subreddit the post is in, without "r/" (for the JOIN button's label). */
+  subreddit: string;
 };
 
 /** POST /api/run — report a finished race. */
@@ -109,6 +113,38 @@ export type FlairResponse = {
   /** The flair text shown, when on. */
   text: string | null;
   /** Set when the change could not be made (logged out, or Reddit refused). */
+  error?: string;
+};
+
+/**
+ * GET /api/comment — what COMMENT would post: the viewer's time on this post's
+ * circuit as one line. `line` is null (with `error`) when there is nothing to
+ * post: logged out, or no time on this circuit yet.
+ */
+export type CommentPreview = {
+  username: string | null;
+  line: string | null;
+  error?: string;
+};
+
+/**
+ * POST /api/comment — post the viewer's time as a comment from their account.
+ * Without `words` it goes as a reply under the post's pinned times thread;
+ * with them, as a top-level comment (words first, the time line under them).
+ */
+export type CommentRequest = {
+  words?: string;
+};
+
+export type CommentResponse = {
+  posted: boolean;
+  /** Set when nothing was posted (logged out, too soon after the last one, Reddit refused). */
+  error?: string;
+};
+
+/** POST /api/join — subscribe the viewer to the post's subreddit (their tap only). */
+export type JoinResponse = {
+  joined: boolean;
   error?: string;
 };
 

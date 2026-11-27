@@ -5,10 +5,24 @@ extends Node2D
 ## red-orange outlined in INK like every raised thing in Cobalt & Sun, and a
 ## gold-helmeted driver sits in the cockpit.
 ##
+## Its tyres roll: tread bars run round them as the car moves (`roll`, the
+## distance driven, set by car.gd), slower than true speed so they read as
+## spinning instead of flickering.
+##
 ## Its lights suit the night circuit: headlight beams and a red underglow
-## (additive), tail lights that flare on the brakes, and an exhaust flame while
+## (additive), tail lights (they flare when `braking`, which nothing sets since
+## the car lost its brakes on 2026-11-25), and an exhaust flame while
 ## boosting. In the air (`set_air`, the dormant obstacle ramps' hop) it grows
 ## toward the camera.
+##
+## Drawn once, moved every frame (2026-11-26, the user: a low frame rate on
+## desktop). Every polygon a `_draw()` makes is a vertex buffer the renderer
+## builds again on each redraw, which costs a lot through a browser's WebGL, so
+## nothing here redraws per frame: this node draws the suspension arms once,
+## the body (`_body`) is drawn once (again only when `braking` changes), each
+## wheel is its own node that turns with `rotation` (it redraws only its tread
+## bars, plain rects), and the flame is drawn once at full length and
+## stretched with `scale`.
 ##
 ## Car-local space: -y is forward. Its footprint (wheels included) matches the
 ## car's collision box in Car.tscn, 38 x 60, centred at (0, -2).
@@ -18,6 +32,10 @@ const WHEEL_FRONT_Y := -18.0
 const WHEEL_REAR_Y := 21.0
 const WHEEL := Rect2(-3.0, -7.0, 6.0, 14.0)
 const OUTLINE := 1.6
+const TREAD_GAP := 3.0      # px between tread bars
+const ROLL_SHOWN := 0.12    # share of the distance driven the treads show (keeps them readable)
+const FLAME_AT := 27.5      # y of the flame's base (under the rear wing)
+const FLAME_REACH := 30.0   # the flame's longest reach; `_flame` is drawn at this and scaled
 
 const FRONT_WING := [Vector2(-17, -27), Vector2(-17, -30), Vector2(-5, -32), Vector2(5, -32), Vector2(17, -30), Vector2(17, -27)]
 const NOSE := [Vector2(-3.5, -31), Vector2(3.5, -31), Vector2(6.5, -14), Vector2(-6.5, -14)]
@@ -36,6 +54,7 @@ var front_steer := 0.0
 var rear_steer := 0.0
 var braking := false
 var flame := 0.0           # 0..1: how hard the exhaust is burning (boost)
+var roll := 0.0            # px driven forward (car.gd adds to it; backwards takes away)
 
 var _t := 0.0
 var _airborne := false
@@ -43,6 +62,11 @@ var _glow: Sprite2D        # red underglow
 var _beams: Node2D         # headlight cones
 var _tail_glow: Sprite2D
 var _flame_glow: Sprite2D
+var _flame: Node2D         # the exhaust flame, drawn at FLAME_REACH
+var _wheels: Array[Node2D] = []   # front left, front right, rear left, rear right
+var _body: Node2D          # wings, body and driver
+var _tread_shift := -1.0   # the treads' offset as last drawn
+var _drawn_braking := false
 
 
 func _ready() -> void:
@@ -67,6 +91,24 @@ func _ready() -> void:
 		beam.use_parent_material = true
 		_beams.add_child(beam)
 
+	# Drawn in this order over the arms (this node's own drawing): flame,
+	# wheels, body, then the tail and flame glows on top.
+	_flame = Node2D.new()
+	_flame.position = Vector2(0, FLAME_AT)
+	_flame.visible = false
+	_flame.draw.connect(_draw_flame)
+	add_child(_flame)
+	for at in [Vector2(-WHEEL_X, WHEEL_FRONT_Y), Vector2(WHEEL_X, WHEEL_FRONT_Y),
+			Vector2(-WHEEL_X, WHEEL_REAR_Y), Vector2(WHEEL_X, WHEEL_REAR_Y)]:
+		var wheel := Node2D.new()
+		wheel.position = at
+		wheel.draw.connect(_draw_wheel.bind(wheel))
+		add_child(wheel)
+		_wheels.append(wheel)
+	_body = Node2D.new()
+	_body.draw.connect(_draw_body)
+	add_child(_body)
+
 	_tail_glow = _glow_sprite(add, Vector2(0, 28), Vector2(56, 26), Color(Palette.DANGER, 0.25))
 	_flame_glow = _glow_sprite(add, Vector2(0, 36), Vector2(40, 52), Color(Palette.GOLD, 0.0))
 
@@ -88,7 +130,24 @@ func _process(delta: float) -> void:
 	_beams.visible = not _airborne
 	_tail_glow.modulate.a = 0.75 if braking else 0.22
 	_flame_glow.modulate.a = 0.7 * flame
-	queue_redraw()
+
+	for i in _wheels.size():
+		_wheels[i].rotation = front_steer if i < 2 else rear_steer
+	# Tread bars, moving toward the nose as the car drives forward (the top of a
+	# rolling tyre moves forward); they wrap within the tyre.
+	var shift := fposmod(-roll * ROLL_SHOWN, TREAD_GAP)
+	if shift != _tread_shift:
+		_tread_shift = shift
+		for w in _wheels:
+			w.queue_redraw()
+	if braking != _drawn_braking:
+		_drawn_braking = braking
+		_body.queue_redraw()
+
+	_flame.visible = flame > 0.01
+	if _flame.visible:
+		var flick := 0.75 + 0.25 * sin(_t * 47.0) * sin(_t * 31.0)
+		_flame.scale = Vector2(1.0, (12.0 + 18.0 * flame) * flick / FLAME_REACH)
 
 
 ## Height above the road: 0 on the ground .. 1 at the top of a hop.
@@ -97,80 +156,80 @@ func set_air(height: float) -> void:
 	scale = Vector2.ONE * (1.0 + height * 0.45)
 
 
+## The suspension arms, under the wheels and the body (drawn once).
 func _draw() -> void:
-	if flame > 0.01:
-		_draw_flame()
-
-	# Suspension arms first, so the wheels and body sit over them.
 	for sx in [-1.0, 1.0]:
 		draw_line(Vector2(sx * 6.0, -17.0), Vector2(sx * WHEEL_X, WHEEL_FRONT_Y), Palette.INK, 2.4, true)
 		draw_line(Vector2(sx * 7.0, 19.0), Vector2(sx * WHEEL_X, WHEEL_REAR_Y), Palette.INK, 2.4, true)
-	for sx in [-1.0, 1.0]:
-		_draw_wheel(Vector2(sx * WHEEL_X, WHEEL_FRONT_Y), front_steer)
-		_draw_wheel(Vector2(sx * WHEEL_X, WHEEL_REAR_Y), rear_steer)
 
-	_shape(FRONT_WING, Palette.POP_DEEP)
+
+func _draw_body() -> void:
+	var b := _body
+	_shape(b, FRONT_WING, Palette.POP_DEEP)
 	for sx in [-1.0, 1.0]:   # gold end plates on the front wing
-		_shape([Vector2(sx * 15.0, -30.5), Vector2(sx * 18.5, -30.5), Vector2(sx * 18.5, -26.5), Vector2(sx * 15.0, -26.5)], Palette.GOLD)
-		draw_rect(Rect2(sx * 10.0 - 2.0, -31.2, 4.0, 1.8), Palette.SURFACE)   # headlight
-	_shape(NOSE, Palette.POP)
-	_shape(POD, Palette.POP_DEEP)
-	_fill(DECK, Palette.POP)
+		_shape(b, [Vector2(sx * 15.0, -30.5), Vector2(sx * 18.5, -30.5), Vector2(sx * 18.5, -26.5), Vector2(sx * 15.0, -26.5)], Palette.GOLD)
+		b.draw_rect(Rect2(sx * 10.0 - 2.0, -31.2, 4.0, 1.8), Palette.SURFACE)   # headlight
+	_shape(b, NOSE, Palette.POP)
+	_shape(b, POD, Palette.POP_DEEP)
+	_fill(b, DECK, Palette.POP)
 	for sx in [-1.0, 1.0]:   # side-pod intakes
-		_fill([Vector2(sx * 11.0, -6.5), Vector2(sx * 8.6, -6.5), Vector2(sx * 8.8, -0.5), Vector2(sx * 11.6, -0.5)], Palette.INK)
-	_fill([Vector2(-1.4, -30), Vector2(1.4, -30), Vector2(1.9, -15), Vector2(-1.9, -15)], Palette.GOLD)   # nose stripe
-	_fill([Vector2(-1.7, 8), Vector2(1.7, 8), Vector2(1.3, 21), Vector2(-1.3, 21)], Palette.GOLD)        # engine-cover stripe
-	_shape(COCKPIT, Palette.INK)
-	draw_circle(Vector2(0, -2.5), 3.8, Palette.GOLD, true, -1.0, true)                 # the driver's helmet
-	draw_circle(Vector2(0, -2.5), 3.8, Palette.INK, false, 1.2, true)
-	draw_rect(Rect2(-2.4, -5.6, 4.8, 1.6), Palette.INK)                                # visor
-	draw_circle(Vector2(-1.2, -1.4), 1.0, Color(Palette.TEXT_LIGHT, 0.7), true, -1.0, true)   # helmet glint
-	draw_line(Vector2(-3.8, -8.2), Vector2(3.8, -8.2), Color(Palette.TEXT_LIGHT, 0.35), 1.2, true)   # screen glint
+		_fill(b, [Vector2(sx * 11.0, -6.5), Vector2(sx * 8.6, -6.5), Vector2(sx * 8.8, -0.5), Vector2(sx * 11.6, -0.5)], Palette.INK)
+	_fill(b, [Vector2(-1.4, -30), Vector2(1.4, -30), Vector2(1.9, -15), Vector2(-1.9, -15)], Palette.GOLD)   # nose stripe
+	_fill(b, [Vector2(-1.7, 8), Vector2(1.7, 8), Vector2(1.3, 21), Vector2(-1.3, 21)], Palette.GOLD)        # engine-cover stripe
+	_shape(b, COCKPIT, Palette.INK)
+	b.draw_circle(Vector2(0, -2.5), 3.8, Palette.GOLD, true, -1.0, true)                 # the driver's helmet
+	b.draw_circle(Vector2(0, -2.5), 3.8, Palette.INK, false, 1.2, true)
+	b.draw_rect(Rect2(-2.4, -5.6, 4.8, 1.6), Palette.INK)                                # visor
+	b.draw_circle(Vector2(-1.2, -1.4), 1.0, Color(Palette.TEXT_LIGHT, 0.7), true, -1.0, true)   # helmet glint
+	b.draw_line(Vector2(-3.8, -8.2), Vector2(3.8, -8.2), Color(Palette.TEXT_LIGHT, 0.35), 1.2, true)   # screen glint
 
-	_shape(REAR_WING, Palette.INK)
-	_fill([Vector2(-11, 23.4), Vector2(11, 23.4), Vector2(11, 25.4), Vector2(-11, 25.4)], Palette.POP)
+	_shape(b, REAR_WING, Palette.INK)
+	_fill(b, [Vector2(-11, 23.4), Vector2(11, 23.4), Vector2(11, 25.4), Vector2(-11, 25.4)], Palette.POP)
 	var tail := Palette.DANGER if braking else Palette.DANGER_DEEP
 	for x in [-8.0, 0.0, 8.0]:
-		draw_rect(Rect2(x - 1.8, 26.2, 3.6, 1.6), tail)
+		b.draw_rect(Rect2(x - 1.8, 26.2, 3.6, 1.6), tail)
 	for sx in [-1.0, 1.0]:
-		_fill([Vector2(sx * 11.0, 22.0), Vector2(sx * 13.0, 22.0), Vector2(sx * 13.0, 28.5), Vector2(sx * 11.0, 28.5)], Palette.GOLD)
+		_fill(b, [Vector2(sx * 11.0, 22.0), Vector2(sx * 13.0, 22.0), Vector2(sx * 13.0, 28.5), Vector2(sx * 11.0, 28.5)], Palette.GOLD)
 
 
-func _draw_wheel(at: Vector2, angle: float) -> void:
-	draw_set_transform(at, angle)
-	draw_rect(WHEEL.grow(0.8), Palette.INK)
-	draw_rect(WHEEL, Palette.BLACK)
-	for y in [-4.5, -1.5, 1.5, 4.5]:   # tread
-		draw_line(Vector2(-3.0, y), Vector2(3.0, y), Color(Palette.TEXT_LIGHT, 0.13), 1.0)
-	draw_rect(Rect2(-3.0, -7.0, 1.4, 14.0), Color(Palette.TEXT_LIGHT, 0.1))   # lit sidewall
-	draw_set_transform_matrix(Transform2D.IDENTITY)
+## One tyre, in its own node's space (the node turns it). Rects only: they
+## batch, and redrawing them builds no buffers.
+func _draw_wheel(w: Node2D) -> void:
+	w.draw_rect(WHEEL.grow(0.8), Palette.INK)
+	w.draw_rect(WHEEL, Palette.BLACK)
+	var y := WHEEL.position.y + maxf(_tread_shift, 0.0)
+	while y < WHEEL.end.y:
+		w.draw_rect(Rect2(-3.0, y - 0.55, 6.0, 1.1), Color(Palette.TEXT_LIGHT, 0.24))
+		y += TREAD_GAP
+	w.draw_rect(Rect2(-3.0, -7.0, 1.4, 14.0), Color(Palette.TEXT_LIGHT, 0.1))   # lit sidewall
 
 
+## The flame at its full reach, from its base at the node's origin; `_process`
+## stretches it to the current length.
 func _draw_flame() -> void:
-	var flick := 0.75 + 0.25 * sin(_t * 47.0) * sin(_t * 31.0)
-	var reach := (12.0 + 18.0 * flame) * flick
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(-5.5, 27.5), Vector2(5.5, 27.5), Vector2(0, 28.0 + reach),
+	var f := _flame
+	f.draw_colored_polygon(PackedVector2Array([
+		Vector2(-5.5, 0.0), Vector2(5.5, 0.0), Vector2(0, 0.5 + FLAME_REACH),
 	]), Palette.POP_BRIGHT)
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(-3.2, 27.5), Vector2(3.2, 27.5), Vector2(0, 28.0 + reach * 0.7),
+	f.draw_colored_polygon(PackedVector2Array([
+		Vector2(-3.2, 0.0), Vector2(3.2, 0.0), Vector2(0, 0.5 + FLAME_REACH * 0.7),
 	]), Palette.GOLD)
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(-1.5, 27.5), Vector2(1.5, 27.5), Vector2(0, 28.0 + reach * 0.4),
+	f.draw_colored_polygon(PackedVector2Array([
+		Vector2(-1.5, 0.0), Vector2(1.5, 0.0), Vector2(0, 0.5 + FLAME_REACH * 0.4),
 	]), Palette.SURFACE)
 
 
 ## A filled shape with an INK outline (the outline also smooths its edges).
-func _shape(points: Array, color: Color) -> void:
+func _shape(ci: CanvasItem, points: Array, color: Color) -> void:
 	var pts := PackedVector2Array(points)
-	draw_colored_polygon(pts, color)
+	ci.draw_colored_polygon(pts, color)
 	pts.append(pts[0])
-	draw_polyline(pts, Palette.INK, OUTLINE, true)
+	ci.draw_polyline(pts, Palette.INK, OUTLINE, true)
 
 
 ## A filled shape with a hairline of its own colour round it (smooth, no outline).
-func _fill(points: Array, color: Color) -> void:
+func _fill(ci: CanvasItem, points: Array, color: Color) -> void:
 	var pts := PackedVector2Array(points)
-	draw_colored_polygon(pts, color)
+	ci.draw_colored_polygon(pts, color)
 	pts.append(pts[0])
-	draw_polyline(pts, color, 0.8, true)
+	ci.draw_polyline(pts, color, 0.8, true)

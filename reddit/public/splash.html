@@ -15,30 +15,41 @@
         <p class="tagline">Front and rear wheels steer separately. A featured circuit every day.</p>
       </header>
 
-      <section class="today" id="today" hidden>
-        <svg class="track" id="track" aria-hidden="true"></svg>
-        <div>
-          <p class="today-label">Today's circuit</p>
-          <p class="today-name" id="today-name"></p>
+      <!-- The hero: a night-circuit "screen" with today's track and a racer
+           lapping it (splash.ts), beside the steering demo; the circuit's
+           name under it. -->
+      <section class="hero" aria-label="Today's circuit">
+        <div class="screen">
+          <svg class="track" id="track" aria-hidden="true"></svg>
+          <figure class="demo" aria-label="The car turns its front and rear wheels independently">
+            <svg class="car" viewBox="0 0 120 150" aria-hidden="true">
+              <path class="arm" d="M40 44H30M80 44H90M38 108H30M82 108H90" />
+              <!-- Each tyre steers (.steer) and rolls: its tread bars run toward the nose. -->
+              <g class="wheel front" transform="translate(27 44)"><g class="steer"><rect x="-7" y="-13" width="14" height="26" rx="4" /><line class="tread" x1="0" y1="-11" x2="0" y2="11" /></g></g>
+              <g class="wheel front" transform="translate(93 44)"><g class="steer"><rect x="-7" y="-13" width="14" height="26" rx="4" /><line class="tread" x1="0" y1="-11" x2="0" y2="11" /></g></g>
+              <g class="wheel rear" transform="translate(27 108)"><g class="steer"><rect x="-7" y="-13" width="14" height="26" rx="4" /><line class="tread" x1="0" y1="-11" x2="0" y2="11" /></g></g>
+              <g class="wheel rear" transform="translate(93 108)"><g class="steer"><rect x="-7" y="-13" width="14" height="26" rx="4" /><line class="tread" x1="0" y1="-11" x2="0" y2="11" /></g></g>
+              <rect class="wing" x="24" y="10" width="72" height="9" rx="3" />
+              <path class="body" d="M53 18H67L71 52Q82 54 82 64L83 112Q83 124 71 126H49Q37 124 37 112L38 64Q38 54 49 52Z" />
+              <rect class="stripe" x="57" y="20" width="6" height="104" rx="2" />
+              <ellipse class="cockpit" cx="60" cy="80" rx="9" ry="13" />
+              <circle class="helmet" cx="60" cy="82" r="5.5" />
+              <rect class="wing rear-wing" x="30" y="126" width="60" height="10" rx="3" />
+            </svg>
+            <figcaption>
+              <span class="move pivot"><b>Opposite</b>pivot</span>
+              <span class="move crab"><b>Same way</b>crab</span>
+            </figcaption>
+          </figure>
+        </div>
+        <div class="today" id="today" hidden>
+          <div>
+            <p class="today-label">Today's circuit</p>
+            <p class="today-name" id="today-name"></p>
+          </div>
           <p class="today-detail" id="today-detail"></p>
         </div>
       </section>
-
-      <figure class="demo" aria-label="The car turns its front and rear wheels independently">
-        <svg class="car" viewBox="0 0 120 150" aria-hidden="true">
-          <g class="wheel front" transform="translate(27 44)"><rect x="-7" y="-14" width="14" height="28" rx="4" /></g>
-          <g class="wheel front" transform="translate(93 44)"><rect x="-7" y="-14" width="14" height="28" rx="4" /></g>
-          <g class="wheel rear" transform="translate(27 108)"><rect x="-7" y="-14" width="14" height="28" rx="4" /></g>
-          <g class="wheel rear" transform="translate(93 108)"><rect x="-7" y="-14" width="14" height="28" rx="4" /></g>
-          <rect class="body" x="34" y="18" width="52" height="116" rx="12" />
-          <path class="nose" d="M34 44 V30 a12 12 0 0 1 12 -12 h28 a12 12 0 0 1 12 12 v14 z" />
-          <rect class="glass" x="43" y="58" width="34" height="30" rx="6" />
-        </svg>
-        <figcaption>
-          <span class="move pivot">Opposite: tight pivot</span>
-          <span class="move crab">Same way: crab sideways</span>
-        </figcaption>
-      </figure>
 
       <dl class="stats">
         <div>
@@ -55,8 +66,10 @@
         </div>
       </dl>
 
-      <button id="play" type="button">Drive</button>
-      <button id="board" class="quiet" type="button">Leaderboard</button>
+      <div class="actions">
+        <button id="play" type="button">Drive</button>
+        <button id="board" class="quiet" type="button">Leaderboard</button>
+      </div>
       <p class="footnote" id="footnote">&nbsp;</p>
     </main>
     <script type="module" src="splash.js"></script>

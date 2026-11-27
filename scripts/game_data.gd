@@ -160,15 +160,17 @@ const TRACK_MP := {
 
 ## Multiplayer race config (no medals/unlocks — it's not part of SP progression).
 const MP_RACE := {
-	"name": "Multiplayer", "track": TRACK_MP, "max_speed": 416.0, "accel_force": 128.0, "laps": 3,
+	"name": "Multiplayer", "track": TRACK_MP, "max_speed": 353.6, "accel_force": 108.8, "laps": 3,
 }
 
 ## Per-level: which track, car speed, and medal targets for ONE lap (the
 ## ranked race, seconds). Targets come from a simple bot's lap (gold ~ +10%,
-## silver ~ +40%, bronze ~ +80%): retune after real laps. Last set 2026-11-23
-## after the steering fix (turns no longer add speed, less lock at cruise): the
-## bot lapped in 30.6 / 30.6 / 32.5 / 39.0 / 42.1 / 43.5 / 46.9 s and hit no
-## walls in all seven (before it: 27.9 ... 41.9 s, 1 wall).
+## silver ~ +40%, bronze ~ +80%): retune after real laps. Last set 2026-11-25
+## when the car started driving itself (no brake) and slowed by 15%: a bot that
+## only steers (the rear counter-steering in tight bends) and never boosts
+## lapped in 34.4 / 33.2 / 34.4 / 41.9 / 43.5 / 45.9 / 48.1 s with no wall hit
+## in all seven (with boosts on the straights about 2 s faster). Before, with
+## brakes: 30.6 ... 46.9 s.
 ##
 ## `id` is the level's PERMANENT identity: saved records and the online
 ## leaderboard are keyed by it, so levels can be reordered or dropped without
@@ -181,13 +183,13 @@ const MP_RACE := {
 ## Level n is the Daily Circuit on weekday n (Monday = Level 1); the Reddit
 ## server's LEVEL_IDS lists the same ids in the same order.
 const LEVELS := [
-	{"id": 17, "name": "Level 1", "track": TRACK_1, "max_speed": 496.0, "accel_force": 153.6, "gold": 33.5, "silver": 43.0, "bronze": 55.0},
-	{"id": 18, "name": "Level 2", "track": TRACK_2, "max_speed": 480.0, "accel_force": 147.2, "gold": 33.5, "silver": 43.0, "bronze": 55.0},
-	{"id": 19, "name": "Level 3", "track": TRACK_3, "max_speed": 532.0, "accel_force": 163.2, "gold": 36.0, "silver": 45.5, "bronze": 58.5},
-	{"id": 20, "name": "Level 4", "track": TRACK_4, "max_speed": 560.0, "accel_force": 171.2, "gold": 43.0, "silver": 54.5, "bronze": 70.0},
-	{"id": 21, "name": "Level 5", "track": TRACK_5, "max_speed": 580.0, "accel_force": 177.6, "gold": 46.5, "silver": 59.0, "bronze": 76.0},
-	{"id": 22, "name": "Level 6", "track": TRACK_6, "max_speed": 596.0, "accel_force": 182.4, "gold": 48.0, "silver": 61.0, "bronze": 78.5},
-	{"id": 23, "name": "Level 7", "track": TRACK_7, "max_speed": 612.0, "accel_force": 187.2, "gold": 51.5, "silver": 65.5, "bronze": 84.5},
+	{"id": 17, "name": "Level 1", "track": TRACK_1, "max_speed": 421.6, "accel_force": 130.6, "gold": 38.0, "silver": 48.0, "bronze": 62.0},
+	{"id": 18, "name": "Level 2", "track": TRACK_2, "max_speed": 408.0, "accel_force": 125.1, "gold": 36.5, "silver": 46.5, "bronze": 60.0},
+	{"id": 19, "name": "Level 3", "track": TRACK_3, "max_speed": 452.2, "accel_force": 138.7, "gold": 38.0, "silver": 48.0, "bronze": 62.0},
+	{"id": 20, "name": "Level 4", "track": TRACK_4, "max_speed": 476.0, "accel_force": 145.5, "gold": 46.0, "silver": 58.5, "bronze": 75.5},
+	{"id": 21, "name": "Level 5", "track": TRACK_5, "max_speed": 493.0, "accel_force": 151.0, "gold": 48.0, "silver": 61.0, "bronze": 78.5},
+	{"id": 22, "name": "Level 6", "track": TRACK_6, "max_speed": 506.6, "accel_force": 155.0, "gold": 50.5, "silver": 64.5, "bronze": 82.5},
+	{"id": 23, "name": "Level 7", "track": TRACK_7, "max_speed": 520.2, "accel_force": 159.1, "gold": 53.0, "silver": 67.5, "bronze": 86.5},
 ]
 
 var current_level: int = 0
@@ -240,6 +242,26 @@ func level_id(idx: int) -> int:
 ## it has been finished. Derived from the saved records, so it survives
 ## reordering. Inside a Reddit post the day's featured circuit is always open
 ## too, so everyone can play the daily challenge. Casual: every map is open.
+## A newcomer (fewer than `NEWCOMER_FINISHES` levels finished, ranked or
+## casual) sees the two moves under the car at the start of a race (hud.gd
+## `show_moves_hint`): Reddit's hackathon guide asks for contextual hints over
+## walls of text, and a first race on Reddit skips How to Play. Read from the
+## save; nothing new is stored.
+const NEWCOMER_FINISHES := 2
+
+## Pauses a race when the game loses focus (another app, tab or window; game.gd).
+## The screenshot script turns it off: its hidden window's focus is not a player's.
+var auto_pause := true
+
+
+func is_newcomer() -> bool:
+	var finished := 0
+	for i in level_count():
+		if best_time(i) > 0.0 or casual_best(i) > 0.0:
+			finished += 1
+	return finished < NEWCOMER_FINISHES
+
+
 func is_unlocked(idx: int) -> bool:
 	return casual or idx <= 0 or best_time(idx - 1) > 0.0 or Reddit.daily_level_id == level_id(idx)
 

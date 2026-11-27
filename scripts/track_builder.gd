@@ -278,6 +278,9 @@ static func _build_ground(parent: Node2D, line: PackedVector2Array) -> void:
 		bounds = bounds.expand(p)
 	bounds = bounds.grow(GROUND_MARGIN)
 	var ground := Node2D.new()
+	ground.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	# Rects and HudStyle discs only: they batch into a few draw calls (antialiased
+	# lines and circles were ~470 a frame, one each; see HudStyle.disc()).
 	ground.draw.connect(func() -> void:
 		ground.draw_rect(bounds, Palette.FIELD)
 		var minor := Color(Palette.TEXT_LIGHT, 0.05)
@@ -286,18 +289,12 @@ static func _build_ground(parent: Node2D, line: PackedVector2Array) -> void:
 		var x1 := floorf(bounds.end.x / GRID_STEP)
 		for gx in range(int(x0), int(x1) + 1):
 			var x := gx * GRID_STEP
-			ground.draw_line(
-				Vector2(x, bounds.position.y), Vector2(x, bounds.end.y),
-				major if gx % 4 == 0 else minor, 2.0, true
-			)
+			ground.draw_rect(Rect2(x - 1.0, bounds.position.y, 2.0, bounds.size.y), major if gx % 4 == 0 else minor)
 		var y0 := ceilf(bounds.position.y / GRID_STEP)
 		var y1 := floorf(bounds.end.y / GRID_STEP)
 		for gy in range(int(y0), int(y1) + 1):
 			var y := gy * GRID_STEP
-			ground.draw_line(
-				Vector2(bounds.position.x, y), Vector2(bounds.end.x, y),
-				major if gy % 4 == 0 else minor, 2.0, true
-			)
+			ground.draw_rect(Rect2(bounds.position.x, y - 1.0, bounds.size.x, 2.0), major if gy % 4 == 0 else minor)
 		# Distant lights in the dark (the road covers any that fall under it).
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 4242
@@ -306,7 +303,7 @@ static func _build_ground(parent: Node2D, line: PackedVector2Array) -> void:
 				rng.randf_range(bounds.position.x, bounds.end.x), rng.randf_range(bounds.position.y, bounds.end.y)
 			)
 			var tint := Palette.LAMP if rng.randf() < 0.4 else Palette.TEXT_LIGHT_MUTED
-			ground.draw_circle(at, rng.randf_range(1.2, 2.6), Color(tint, rng.randf_range(0.12, 0.35)), true, -1.0, true)
+			HudStyle.draw_disc(ground, at, rng.randf_range(1.2, 2.6), Color(tint, rng.randf_range(0.12, 0.35)))
 	)
 	parent.add_child(ground)
 
@@ -493,24 +490,28 @@ static func _build_scenery(parent: Node2D, line: PackedVector2Array, hw: float) 
 	)
 	parent.add_child(pools)
 
+	# All discs from one texture, so the whole track's props are one draw call
+	# (they were ~750 a frame as antialiased circles and lines; HudStyle.disc()).
 	var props := Node2D.new()
+	props.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	props.draw.connect(func() -> void:
 		for lamp in lamps:
-			props.draw_line(lamp[0], lamp[1], Palette.INK, 5.0, true)
-			props.draw_circle(lamp[0] + Vector2(2, 3), 6.5, Color(Palette.BLACK, 0.5), true, -1.0, true)
-			props.draw_circle(lamp[0], 6.5, Palette.INK, true, -1.0, true)
-			props.draw_circle(lamp[0], 3.2, Palette.STROKE_STRONG, true, -1.0, true)
-			props.draw_circle(lamp[1], 5.0, Palette.INK, true, -1.0, true)
-			props.draw_circle(lamp[1], 3.4, Palette.LAMP, true, -1.0, true)
+			HudStyle.draw_disc_line(props, lamp[0], lamp[1], 2.5, Palette.INK)   # the post
+			HudStyle.draw_disc(props, lamp[0] + Vector2(2, 3), 6.5, Color(Palette.BLACK, 0.5))
+			HudStyle.draw_disc(props, lamp[0], 6.5, Palette.INK)
+			HudStyle.draw_disc(props, lamp[0], 3.2, Palette.STROKE_STRONG)
+			HudStyle.draw_disc(props, lamp[1], 5.0, Palette.INK)
+			HudStyle.draw_disc(props, lamp[1], 3.4, Palette.LAMP)
 		for stack in stacks:
 			var along: Vector2 = stack[1]
 			for k in [-1.0, 0.0, 1.0]:
 				var at: Vector2 = stack[0] + along * k * 17.0
-				props.draw_circle(at + Vector2(2, 4), 9.0, Color(Palette.BLACK, 0.5), true, -1.0, true)
-				props.draw_circle(at, 9.0, Palette.INK, true, -1.0, true)
-				props.draw_circle(at, 7.5, Palette.BLACK, true, -1.0, true)
-				props.draw_arc(at, 5.0, 0.0, TAU, 20, Palette.POP if k == 0.0 else Palette.TEXT_LIGHT, 2.0, true)
-				props.draw_circle(at, 2.6, Palette.INK, true, -1.0, true)
+				HudStyle.draw_disc(props, at + Vector2(2, 4), 9.0, Color(Palette.BLACK, 0.5))
+				HudStyle.draw_disc(props, at, 9.0, Palette.INK)
+				HudStyle.draw_disc(props, at, 7.5, Palette.BLACK)
+				HudStyle.draw_disc(props, at, 6.0, Palette.POP if k == 0.0 else Palette.TEXT_LIGHT)   # the ring ...
+				HudStyle.draw_disc(props, at, 4.0, Palette.BLACK)                                    # ... 2 px wide
+				HudStyle.draw_disc(props, at, 2.6, Palette.INK)
 	)
 	parent.add_child(props)
 
@@ -539,6 +540,7 @@ static func _build_start(parent: Node2D, line: PackedVector2Array, hw: float, st
 			break
 	if stand_side != 0.0:
 		var stand := Node2D.new()
+		stand.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		stand.position = line[k] + nrm * stand_side * (edge + 20.0 + STAND.y * 0.5)
 		stand.rotation = t.angle() if stand_side < 0.0 else t.angle() + PI   # the crowd faces the road
 		var rng := RandomNumberGenerator.new()
@@ -560,7 +562,7 @@ static func _build_start(parent: Node2D, line: PackedVector2Array, hw: float, st
 			for row in 3:
 				stand.draw_rect(Rect2(-STAND.x * 0.5 + 4.0, -STAND.y * 0.5 + 4.0 + row * 12.0, STAND.x - 8.0, 10.0), Palette.STROKE_STRONG.darkened(0.45))
 			for fan in crowd:
-				stand.draw_circle(fan[0], 3.4, fan[1], true, -1.0, true)
+				HudStyle.draw_disc(stand, fan[0], 3.4, fan[1])   # batched (see HudStyle.disc())
 			# The roof edge at the back, in red and white; the game's name on a
 			# gold banner along the front, facing the road.
 			var roof := Rect2(-STAND.x * 0.5, -STAND.y * 0.5 - 12.0, STAND.x, 12.0)
@@ -580,6 +582,7 @@ static func _build_start(parent: Node2D, line: PackedVector2Array, hw: float, st
 	var g := (start_idx + 5) % n
 	var gt := tangent(line, g)
 	var gantry := Node2D.new()
+	gantry.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	gantry.position = line[g]
 	gantry.rotation = gt.angle()
 	gantry.z_index = 4   # over the cars: they drive under it
@@ -594,7 +597,7 @@ static func _build_start(parent: Node2D, line: PackedVector2Array, hw: float, st
 		var lights := 5
 		for j in lights:
 			var y := lerpf(-span * 0.6, span * 0.6, float(j) / float(lights - 1))
-			gantry.draw_circle(Vector2(0, y), 4.2, Palette.GOLD_BRIGHT, true, -1.0, true)
+			HudStyle.draw_disc(gantry, Vector2(0, y), 4.2, Palette.GOLD_BRIGHT)
 	)
 	parent.add_child(gantry)
 	var halo := Node2D.new()

@@ -2,12 +2,19 @@ extends CharacterBody2D
 ## Dual-axle (four-wheel-steering) car — SIM-ISH handling.
 ##
 ## A slip-angle bicycle model with TWO steered axles: it has weight/momentum,
-## steering that stiffens with speed, tyre grip you can overdrive into a slide or
-## spin, and a handbrake that breaks the REAR loose. At very low speed it blends
-## to a kinematic steer so parking stays stable (no spin-in-place / phantom slide).
+## steering that stiffens with speed and tyre grip you can overdrive into a
+## slide. At very low speed it blends to a kinematic steer so it stays stable
+## (no spin-in-place / phantom slide).
+##
+## It DRIVES ITSELF (since 2026-11-25, the user: the same controls on a phone and
+## a keyboard, so the leaderboard is fair, and two thumbs can't also hold a
+## pedal): full throttle from GO, no brake, no handbrake, no reverse. The player
+## steers the two axles and fires boosts; game.gd offers a restart if the car
+## gets stuck.
+##
 ## A `traction` pull keeps the slide small: each frame the car's direction of
 ## travel is eased toward what the wheel angles ask for, so the car goes where its
-## wheels point (the handbrake keeps most of its drift). It turns the velocity
+## wheels point. It turns the velocity
 ## without changing its size, and the tyres' side force leans with the wheels, so
 ## a turn scrubs a little speed and never adds any. A `yaw_hold` pull does the
 ## same for the spin: the car turns as fast as its wheels ask and stops turning
@@ -23,8 +30,9 @@ extends CharacterBody2D
 ## speed is where `accel_force` meets `rolling_resistance` + `drag`; scale all
 ## three together to change how quickly the car gets there without moving it.
 ##
-## Feel owned here: a held BOOST (extra thrust + raised speed ceiling on a
-## meter), skid marks on a drift, wall-impact screen shake and a speed-sensitive
+## Feel owned here: the BOOST (one press = one burst of thrust past the top
+## speed, then the meter refills before the next), skid marks on a slide,
+## wall-impact screen shake and a speed-sensitive
 ## camera dolly (zooms out at speed). The track's boost pads call in too:
 ## `hit_boost_pad` (a short hard push along the road).
 ## The car is drawn by its "Look" child (car_look.gd) and its effects and
@@ -45,9 +53,8 @@ const CarFx := preload("res://scripts/car_fx.gd")
 # --- Drive / speed ---------------------------------------------------------
 @export var max_speed: float = 340.0          # forward top speed (set per level)
 @export var accel_force: float = 120.0        # forward drive accel (set per level)
-@export var brake_force: float = 1200.0       # braking decel
 @export var rolling_resistance: float = 0.36  # linear coast-down (1/s)
-@export var drag: float = 0.0008              # quadratic drag
+@export var drag: float = 0.00094             # quadratic drag
 # 2026-11-21: the drive (LEVELS accel_force), rolling_resistance, drag and
 # boost_accel were all cut to 0.4x (the user: "it instantly hits full speed on
 # mobile"), so the cruising speed is the same but it takes ~2.5x as long to
@@ -60,6 +67,10 @@ const CarFx := preload("res://scripts/car_fx.gd")
 # LEVELS max_speed/accel_force and boost_accel x0.8, drag / 0.8, so the cruising
 # speed drops a fifth (Level 1: 334 -> 268 px/s) while the time to reach it is
 # unchanged (rolling_resistance sets that and stays put).
+# 2026-11-25: 15% slower again (the user: with the car driving itself "the
+# speed shall be less now"): LEVELS max_speed/accel_force and boost_accel x0.85,
+# drag 0.0008 / 0.85, so the cruise drops 15% (Level 1: 268 -> 227 px/s) and
+# still takes as long to reach. The brakes went with the pedals.
 
 # --- Geometry / mass-feel --------------------------------------------------
 @export var wheelbase: float = 50.0
@@ -71,7 +82,6 @@ const CarFx := preload("res://scripts/car_fx.gd")
 @export var cornering_stiffness_front: float = 3500.0
 @export var cornering_stiffness_rear: float = 4200.0  # > front => the tail stays planted
 @export var grip_accel: float = 1400.0         # max lateral accel before the tyre slides
-@export_range(0, 1) var handbrake_rear_grip: float = 0.15  # rear grip multiplier on handbrake
 # How fast a sideways slide is pulled back toward the line the wheels point
 # along (1/s). 0 = pure tyre model (slides a lot); higher = more planted.
 # 2026-11-20: grip 520 -> 800, rear 3100 -> 4200 and traction 0 -> 6 (the user
@@ -79,9 +89,8 @@ const CarFx := preload("res://scripts/car_fx.gd")
 # the same way hit walls 26 -> 9 times and lapped faster on every level.
 # 2026-11-21: grip 800 -> 1400 and traction 6 -> 30 (the user: "reduce drift").
 # Full lock at top speed slides 25% -> 16% sideways; the bot's hard laps of all
-# seven levels hit walls 41 -> 29 times. The handbrake still drifts (62% -> 55%).
+# seven levels hit walls 41 -> 29 times.
 @export var traction: float = 30.0
-@export_range(0, 1) var handbrake_traction: float = 0.2    # share of traction kept on the handbrake
 
 # --- Steering --------------------------------------------------------------
 # 2026-11-23 (the user: "the car over steers, the wheels are not coming back to
@@ -111,14 +120,16 @@ const CarFx := preload("res://scripts/car_fx.gd")
 @export_range(0.3, 1.0) var camera_zoom_portrait: float = 0.82
 
 # --- Boost -----------------------------------------------------------------
-# A held boost (Shift / on-screen BOOST) burns a meter for extra forward thrust
-# and a higher speed ceiling; the meter refills when not boosting. After a boost
-# the overspeed bleeds off smoothly (no hard snap back to max_speed).
-@export var boost_accel: float = 184.0               # extra forward accel while boosting
+# One press (W / Up, or the BOOST arm on either pad) fires ONE boost when the
+# meter is full: `boost_time` s of extra thrust and a raised speed ceiling,
+# enough for a straight (the user, 2026-11-25: "one boost for one stretch").
+# The meter empties as it burns, then refills over `boost_recharge` s; holding
+# the button never fires another, it takes a new press. After a boost the
+# overspeed bleeds off smoothly (no hard snap back to max_speed).
+@export var boost_accel: float = 156.0               # extra forward accel while boosting
 @export var boost_speed_mult: float = 1.45           # top-speed multiplier while boosting
-@export var boost_duration: float = 1.6              # seconds of boost from a full meter
-@export var boost_recharge_rate: float = 0.35        # meter refilled per second when idle
-@export_range(0, 1) var boost_min_to_fire: float = 0.15   # min meter to start a fresh boost
+@export var boost_time: float = 1.0                  # s one boost burns
+@export var boost_recharge: float = 5.0              # s for the meter to refill after one
 @export var boost_decel: float = 700.0               # overspeed bleed-off after boost (px/s^2)
 @export_range(0.5, 1.0) var boost_zoom_out: float = 0.92  # extra camera dolly-out while boosting
 
@@ -133,8 +144,10 @@ const CarFx := preload("res://scripts/car_fx.gd")
 var front_steer: float = 0.0
 var rear_steer: float = 0.0
 var ang_vel: float = 0.0
-var boost_meter: float = 1.0      # 0..1, read by the HUD; refills when not boosting
+var boost_meter: float = 1.0      # 0..1, read by the HUD: burns down in a boost, then refills
 var _boosting: bool = false
+var _boost_t: float = 0.0         # s left on the boost now burning
+var _boost_held: bool = false     # the boost button was down last frame (a boost needs a new press)
 var _speed_cap: float = 0.0       # current forward-speed ceiling (eases down after a boost)
 
 # --- Wall touches ---
@@ -177,6 +190,8 @@ const WHEEL_RR := Vector2(16, 21)
 
 func _ready() -> void:
 	add_to_group("car")
+	InputState.boost_charge = boost_meter   # a fresh race: the pads show a boost ready
+	InputState.boost_active = false
 	# TireMarks is a sibling of the Cars node under the race scene root.
 	var scene := get_tree().current_scene
 	_tiremarks = scene.get_node_or_null("TireMarks") if scene != null else null
@@ -223,27 +238,27 @@ func _physics_process(delta: float) -> void:
 	var omega := ang_vel
 	var speed := velocity.length()
 
-	var handbrake: bool = InputState.handbrake
-	var thr: float = InputState.throttle_input
+	# --- Longitudinal drive, always full (the car drives itself), applied along
+	#     the WHEEL directions so steering both axles the same way crabs the car
+	#     sideways (the four-wheel-steer hook). ---
+	var drive := accel_force
 
-	# --- Longitudinal drive, applied along the WHEEL directions so steering both
-	#     axles the same way crabs the car sideways (the four-wheel-steer hook). ---
-	var drive := 0.0
-	if thr > 0.0:
-		drive = accel_force * thr
-	elif thr < 0.0:
-		drive = (-brake_force * -thr) if vx > 5.0 else (accel_force * 0.6 * thr)
-
-	# --- Boost: extra forward thrust on a depleting meter (not while reversing). ---
+	# --- Boost: a new press with a full meter fires one burst. ---
 	if _speed_cap <= 0.0:
 		_speed_cap = max_speed
-	var can_fire: bool = boost_meter > (0.0 if _boosting else boost_min_to_fire)
-	_boosting = InputState.boost and can_fire and thr >= 0.0 and boost_meter > 0.0
+	var press: bool = InputState.boost and not _boost_held
+	_boost_held = InputState.boost
+	if press and _boost_t <= 0.0 and boost_meter >= 1.0:
+		_boost_t = boost_time
+	_boosting = _boost_t > 0.0
 	if _boosting:
-		boost_meter = maxf(0.0, boost_meter - delta / boost_duration)
+		_boost_t -= delta
+		boost_meter = clampf(_boost_t / boost_time, 0.0, 1.0)
 		drive += boost_accel
 	else:
-		boost_meter = minf(1.0, boost_meter + boost_recharge_rate * delta)
+		boost_meter = minf(1.0, boost_meter + delta / boost_recharge)
+	InputState.boost_charge = boost_meter
+	InputState.boost_active = _boosting
 	var pushed := _pad_t > 0.0   # a boost pad's push
 	if pushed:
 		_pad_t -= delta
@@ -259,13 +274,8 @@ func _physics_process(delta: float) -> void:
 	var af := atan2(vy + lf * omega, denom) - front_steer
 	var ar := atan2(vy - lr * omega, denom) - rear_steer
 
-	var cr := cornering_stiffness_rear
-	var grip_r := grip_accel
-	if handbrake:
-		cr *= handbrake_rear_grip
-		grip_r *= handbrake_rear_grip
 	var ayf := clampf(-cornering_stiffness_front * af, -grip_accel, grip_accel) * grip_scale
-	var ayr := clampf(-cr * ar, -grip_r, grip_r) * grip_scale
+	var ayr := clampf(-cornering_stiffness_rear * ar, -grip_accel, grip_accel) * grip_scale
 
 	# --- Integrate body-frame velocity. Each tyre's side force is square to its
 	#     WHEEL, so a steered axle's force also leans back against the motion:
@@ -277,12 +287,11 @@ func _physics_process(delta: float) -> void:
 
 	# --- Traction: pull the sideways speed toward the no-slip value the wheel
 	#     angles ask for (zero when pivoting, vx*tan when crabbing), so the car
-	#     goes where its wheels point instead of sliding wide. Much weaker on the
-	#     handbrake, which keeps its drift. It TURNS the velocity, keeping its
+	#     goes where its wheels point instead of sliding wide. It TURNS the velocity, keeping its
 	#     size: setting vy alone added speed every frame of a turn (Level 1 went
 	#     266 -> 427 px/s in a second of full lock). ---
 	var vy_track := vx * (lr * tan(front_steer) + lf * tan(rear_steer)) / wheelbase
-	var hold := traction * grip_scale * (handbrake_traction if handbrake else 1.0)
+	var hold := traction * grip_scale
 	var vy_held := lerpf(vy, vy_track, 1.0 - exp(-hold * delta))
 	if absf(vx) > 1.0:
 		var body_speed := Vector2(vx, vy).length()
@@ -298,9 +307,8 @@ func _physics_process(delta: float) -> void:
 	var omega_kin := (vx / wheelbase) * (tan(front_steer) - tan(rear_steer))
 	omega = lerpf(omega_kin, omega_dyn, grip_scale) * 0.99
 	# Yaw hold: the spin eases toward what the wheels ask, so the car stops
-	# turning soon after they straighten instead of spinning on. Off on the
-	# handbrake, so a drift still swings the tail round.
-	var yaw_k := 0.0 if handbrake else yaw_hold * grip_scale
+	# turning soon after they straighten instead of spinning on.
+	var yaw_k := yaw_hold * grip_scale
 	omega = lerpf(omega, omega_kin, 1.0 - exp(-yaw_k * delta))
 
 	# --- Clamp forward speed: boost raises the ceiling instantly, then it eases
@@ -313,13 +321,12 @@ func _physics_process(delta: float) -> void:
 	velocity = fwd * vx + right * vy
 	ang_vel = omega
 	rotation += omega * delta
+	_look.roll += vx * delta   # the tyres roll with the distance driven
 
 	_move(delta, speed)
 
-	var skidding := speed > 40.0 and (handbrake or absf(vy) > 70.0)
-	var braking := handbrake or (thr < 0.0 and vx > 5.0)
+	var skidding := speed > 40.0 and absf(vy) > 70.0
 	_update_tire_fx(skidding)
-	_look.braking = braking
 	_look.flame = move_toward(_look.flame, 1.0 if (_boosting or pushed) else 0.0, delta * 6.0)
 	_fx.update(delta, speed / maxf(max_speed, 1.0), skidding, _boosting or pushed)
 	_update_camera_zoom(delta, speed)
@@ -372,9 +379,7 @@ func _update_steering(delta: float) -> void:
 
 	var aligned := absf(front_steer - rear_steer) < 0.1
 	var base_max := deg_to_rad(max_steer_aligned_deg if aligned else max_steer_opposed_deg)
-	# The handbrake (the drift button) gets the full lock at any speed, so a
-	# drift can swing the car round a hairpin.
-	var max_a := base_max * (1.0 if InputState.handbrake else lock_factor(speed))
+	var max_a := base_max * lock_factor(speed)
 
 	front_steer = move_toward(front_steer, fin * max_a, _steer_rate(front_steer, fin * max_a) * delta)
 	rear_steer = move_toward(rear_steer, rin * max_a, _steer_rate(rear_steer, rin * max_a) * delta)
@@ -454,7 +459,7 @@ func _fly(delta: float) -> void:
 	_shadow.scale = Vector2(78.0, 104.0) * (1.0 - height * 0.25) / _shadow.texture.get_size()
 	ang_vel = 0.0
 	velocity *= 1.0 - 0.1 * delta
-	boost_meter = minf(1.0, boost_meter + boost_recharge_rate * delta)
+	boost_meter = minf(1.0, boost_meter + delta / boost_recharge)
 	var speed := velocity.length()
 	_move(delta, speed)
 	_look.flame = move_toward(_look.flame, 0.0, delta * 6.0)

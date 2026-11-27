@@ -46,10 +46,13 @@ Tick items off here as they land; the CHANGELOG has the details.
 - [ ] **Blocked:** Devvit Journeys events. The protocol exists, but no SDK release (0.15.3,
       0.15.4) exposes it to apps yet, and it refuses playtest versions and apps Reddit has not
       allowlisted. Revisit if a newer `@devvit/web` adds it.
-- [ ] "Post my time" as a comment on the day's post, or a "join the subreddit" prompt.
-      Possible: `reddit.submitComment` (as the app, or as the user with
-      `permissions.reddit.scope: "user"`) and `subscribeToCurrentSubreddit` (asUser
-      `SUBSCRIBE_TO_SUBREDDIT`). Needs Nishant's call: opt-in button, and as whom.
+- [x] Results card next steps (2026-11-25): SHARE, COMMENT (the player's time, with their own
+      words if they want, from their account; plain times go under the pinned times thread),
+      JOIN r/<sub>, and LOG IN TO RANK when logged out (the run counts after the log-in).
+- [ ] Check them on real Reddit: COMMENT and JOIN post from the app account (with "— u/name")
+      until the app is approved; the share sheet and log-in prompt open; the times thread is
+      pinned on the day's post (the app account must be able to distinguish comments).
+- [ ] Check direct launch from a Daily Games / Featured surface opens the game (once listed).
 - [x] Streak flair, opt-in from the results card ("🔥 4-day streak"); the player's own flair
       comes back when they turn it off. 2026-11-20.
 - [ ] Check streak flair on real Reddit: the subreddit may need user flair enabled
@@ -67,7 +70,8 @@ Tick items off here as they land; the CHANGELOG has the details.
       `developers.reddit.com/apps/<app-name>`.
 - [ ] A **public** subreddit with fewer than 200 members, the app installed
       (`npx devvit install r/<sub>`), and a public demo post. If the subreddit stays private,
-      install `developers.reddit.com/apps/dr-admin-approve` so admins can join.
+      install `developers.reddit.com/apps/devvit-dev-bot` so admins can join (the rules name
+      it; we had `dr-admin-approve` here until 2026-11-25).
 - [ ] Devpost text: **drafted in `docs/DEVPOST.md`** (features, how to play, how it was
       built, what changed since 11 Nov, port note). Fill in the links, "What I learned", and the
       checks at the bottom, then paste it into Devpost.

@@ -6,20 +6,73 @@ extends Control
 ##
 ## `set_max(top_speed)` once per race sets the scale; `set_value(px_per_sec)`
 ## each frame moves the arc. Colors come from the Palette autoload.
+##
+## Nothing is redrawn as the speed changes (2026-11-26, the user: a low frame
+## rate on desktop; rebuilding the gauge every frame cost ~2 ms through the
+## browser's WebGL). The dial is drawn on a resize, the value arc (`_arc`) is
+## drawn once at full sweep and `ARC_SHADER` hides the part past the speed,
+## and the glowing tip (`_tip`) is moved along it.
 
 const START_ANGLE := deg_to_rad(135.0)   # low end: down-left ...
 const SWEEP := deg_to_rad(270.0)         # ... sweeping over the top to down-right
 const ARC_STEPS := 48                    # points along the full sweep
+
+## Shows the value arc from START_ANGLE to `cut` radians round from it. The
+## start cap reaches a little before START_ANGLE, so angles in the half of the
+## gap next to it count as just before the start.
+const ARC_SHADER := """
+shader_type canvas_item;
+uniform vec2 centre;
+uniform float start_angle;
+uniform float sweep;
+uniform float cut;
+varying vec2 local;
+void vertex() {
+	local = VERTEX;
+}
+void fragment() {
+	vec2 d = local - centre;
+	float rel = mod(atan(d.y, d.x) - start_angle, 6.2831853);
+	if (rel > sweep + 0.5 * (6.2831853 - sweep)) {
+		rel -= 6.2831853;
+	}
+	if (rel > cut) {
+		discard;
+	}
+}
+"""
 
 var _value: float = 0.0
 var _max: float = 600.0
 
 var _value_label: Label
 var _caption: Label
+var _arc: Node2D           # the value arc at full sweep, cut by ARC_SHADER
+var _arc_material: ShaderMaterial
+var _tip: Node2D           # the arc's glowing end (self_modulate = its colour) ...
+var _tip_dot: Node2D       # ... and the white glint in it
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE  # never steal taps from the touch controls
+	var shader := Shader.new()
+	shader.code = ARC_SHADER
+	_arc_material = ShaderMaterial.new()
+	_arc_material.shader = shader
+	_arc_material.set_shader_parameter("start_angle", START_ANGLE)
+	_arc_material.set_shader_parameter("sweep", SWEEP)
+	_arc = Node2D.new()
+	_arc.material = _arc_material
+	_arc.draw.connect(_draw_arc)
+	add_child(_arc)
+	_tip = Node2D.new()
+	_tip.draw.connect(_draw_tip)
+	add_child(_tip)
+	_tip_dot = Node2D.new()
+	_tip_dot.draw.connect(func() -> void:
+		_tip_dot.draw_circle(Vector2.ZERO, _width() * 0.24, Palette.TEXT_LIGHT, true, -1.0, true))
+	_tip.add_child(_tip_dot)
+
 	_value_label = _make_label(Palette.TEXT)
 	_value_label.text = "0"
 	_caption = _make_label(Palette.TEXT_MUTED)
@@ -54,17 +107,35 @@ func _relayout() -> void:
 	_caption.add_theme_font_size_override("font_size", roundi(d * 0.11))
 	_caption.position = Vector2(0, size.y * 0.5 + d * 0.12)
 	_caption.size = Vector2(size.x, d * 0.14)
+	_arc_material.set_shader_parameter("centre", size * 0.5)
+	_arc.queue_redraw()
+	_tip.queue_redraw()
+	_tip_dot.queue_redraw()
+	_show_value()
 
 
 func set_max(top_speed: float) -> void:
 	_max = maxf(top_speed, 1.0)
-	queue_redraw()
+	_show_value()
 
 
 func set_value(px_per_sec: float) -> void:
 	_value = px_per_sec
 	_value_label.text = "%d" % int(px_per_sec)
-	queue_redraw()
+	_show_value()
+
+
+## Cuts the arc at the current speed and puts the tip there (no redrawing).
+func _show_value() -> void:
+	var frac := clampf(_value / _max, 0.0, 1.0)
+	var shown := frac > 0.004
+	_arc.visible = shown
+	_tip.visible = shown
+	if not shown:
+		return
+	_arc_material.set_shader_parameter("cut", SWEEP * frac)
+	_tip.position = size * 0.5 + Vector2.from_angle(START_ANGLE + SWEEP * frac) * _radius()
+	_tip.self_modulate = _heat(frac)
 
 
 ## Arc colour at `t` (0 = stopped, 1 = flat out).
@@ -74,12 +145,19 @@ func _heat(t: float) -> Color:
 	return Palette.GOLD.lerp(Palette.POP, (t - 0.6) / 0.4)
 
 
+func _width() -> float:
+	return minf(size.x, size.y) / 14.0
+
+
+func _radius() -> float:
+	return minf(size.x, size.y) * 0.5 - _width() * 1.6
+
+
 func _draw() -> void:
 	var c := size * 0.5
 	var d := minf(size.x, size.y)
-	var width := d / 14.0
-	var r := d * 0.5 - width * 1.6
-	var frac := clampf(_value / _max, 0.0, 1.0)
+	var width := _width()
+	var r := _radius()
 
 	# Soft shadow, the INK lip, then the cream disc inside its INK rim.
 	HudStyle.draw_glow(self, c + Vector2(0, d * 0.08), d * 0.62, Color(Palette.BLACK, 0.5))
@@ -104,19 +182,24 @@ func _draw() -> void:
 			Palette.TEXT_MUTED if major else Palette.STROKE_STRONG, 1.5, true
 		)
 
-	# Value arc: colour runs along its length, and the tip glows.
-	if frac > 0.004:
-		var steps := maxi(2, ceili(ARC_STEPS * frac))
-		var points := PackedVector2Array()
-		var colors := PackedColorArray()
-		for i in steps + 1:
-			var t := frac * float(i) / float(steps)
-			points.append(c + Vector2.from_angle(START_ANGLE + SWEEP * t) * r)
-			colors.append(_heat(t))
-		draw_circle(points[0], width * 0.5, colors[0], true, -1.0, true)
-		draw_polyline_colors(points, colors, width, true)
-		var tip := points[points.size() - 1]
-		var tip_color := _heat(frac)
-		HudStyle.draw_glow(self, tip, width * 2.4, Color(tip_color, 0.6))
-		draw_circle(tip, width * 0.5, tip_color, true, -1.0, true)
-		draw_circle(tip, width * 0.24, Palette.TEXT_LIGHT, true, -1.0, true)
+
+## The value arc at full sweep, its colour running along its length (the
+## shader shows only up to the speed).
+func _draw_arc() -> void:
+	var c := size * 0.5
+	var r := _radius()
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	for i in ARC_STEPS + 1:
+		var t := float(i) / float(ARC_STEPS)
+		points.append(c + Vector2.from_angle(START_ANGLE + SWEEP * t) * r)
+		colors.append(_heat(t))
+	_arc.draw_circle(points[0], _width() * 0.5, colors[0], true, -1.0, true)
+	_arc.draw_polyline_colors(points, colors, _width(), true)
+
+
+## The tip in white (its node's self_modulate colours it) with its glow.
+func _draw_tip() -> void:
+	var width := _width()
+	HudStyle.draw_glow(_tip, Vector2.ZERO, width * 2.4, Color(1, 1, 1, 0.6))
+	_tip.draw_circle(Vector2.ZERO, width * 0.5, Color.WHITE, true, -1.0, true)

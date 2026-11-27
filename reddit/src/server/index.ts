@@ -4,15 +4,24 @@
 //   /internal/*  called by Reddit: menu action, install trigger, daily cron
 //
 // The rules live in daily.ts (boards, streaks), flair.ts (the opt-in streak
-// flair) and avatars.ts (snoovatars on the boards); this file only wires them
-// to Devvit.
+// flair), avatars.ts (snoovatars on the boards) and social.ts (the player's
+// own COMMENT and JOIN taps, and the pinned times thread); this file only
+// wires them to Devvit.
 
 import { serve } from '@hono/node-server';
 import { context, createServer, getServerPort, reddit, redis } from '@devvit/web/server';
 import type { TaskResponse } from '@devvit/web/server';
 import type { TriggerResponse, UiResponse } from '@devvit/web/shared';
 import { Hono } from 'hono';
-import type { FlairRequest, FlairResponse, RunRequest } from '../shared/api.ts';
+import type {
+  CommentPreview,
+  CommentRequest,
+  CommentResponse,
+  FlairRequest,
+  FlairResponse,
+  JoinResponse,
+  RunRequest,
+} from '../shared/api.ts';
 import { type AvatarLookup, avatarsFor, withAvatars } from './avatars.ts';
 import {
   dateOf,
@@ -31,6 +40,18 @@ import {
   refreshStreakFlair,
   setStreakFlair,
 } from './flair.ts';
+import {
+  attributed,
+  commentBody,
+  markJoined,
+  scoreLine,
+  takeCommentSlot,
+  threadKey,
+  threadText,
+} from './social.ts';
+
+type PostId = `t3_${string}`;
+type CommentId = `t1_${string}`;
 
 const app = new Hono();
 
@@ -65,7 +86,11 @@ app.get('/api/init', async (c) => {
     getInit(redis, day, username, now),
     username ? avatarsFor(redis, snoovatar, [username]) : Promise.resolve({} as Record<string, string>),
   ]);
-  return c.json({ ...init, avatar: username ? (avatars[username] ?? null) : null });
+  return c.json({
+    ...init,
+    avatar: username ? (avatars[username] ?? null) : null,
+    subreddit: context.subredditName ?? '',
+  });
 });
 
 // ?board=overall|level|day  &level=<permanent level id>  &limit=<rows, up to 50>
@@ -115,6 +140,86 @@ app.post('/api/flair', async (c) => {
 });
 
 /**
+ * The app's pinned "times thread" comment on a Daily Circuit post, made the
+ * first time it is needed (new posts get it at once, in ensureDailyPost).
+ */
+async function ensureTimesThread(postId: PostId, day: number): Promise<CommentId> {
+  const existing = await redis.get(threadKey(postId));
+  if (existing) return existing as CommentId;
+  const comment = await reddit.submitComment({ id: postId, text: threadText(day), runAs: 'APP' });
+  try {
+    await comment.distinguish(true);   // pinned on top of the comments
+  } catch (error) {
+    console.error('could not pin the times thread', error);   // still a normal comment
+  }
+  await redis.set(threadKey(postId), comment.id);
+  return comment.id;
+}
+
+/** The viewer's time on this post's circuit as one line, or why there is none. */
+async function commentLine(username: string, day: number, now: number): Promise<string | null> {
+  const init = await getInit(redis, day, username, now);
+  return init.me ? scoreLine(day, init.me, init.players, init.streak) : null;
+}
+
+// What COMMENT would post (the page shows it before the player confirms).
+app.get('/api/comment', async (c) => {
+  const username = context.username ?? null;
+  if (!username) {
+    return c.json<CommentPreview>({ username: null, line: null, error: 'Log in to Reddit to comment.' });
+  }
+  const now = Date.now();
+  const line = await commentLine(username, dayFromPostData(context.postData, now), now);
+  return c.json<CommentPreview>(
+    line ? { username, line } : { username, line: null, error: 'Finish a lap on this circuit first.' },
+  );
+});
+
+// The player's time (and their own words, if any) as a comment from their
+// account. Only ever called from the confirm the page shows after a tap.
+app.post('/api/comment', async (c) => {
+  const username = context.username ?? null;
+  const postId = context.postId as PostId | undefined;
+  if (!username || !postId) {
+    return c.json<CommentResponse>({ posted: false, error: 'Log in to Reddit to comment.' });
+  }
+  const now = Date.now();
+  const day = dayFromPostData(context.postData, now);
+  const body = await c.req.json<Partial<CommentRequest>>().catch(() => ({}) as Partial<CommentRequest>);
+  const line = await commentLine(username, day, now);
+  if (!line) return c.json<CommentResponse>({ posted: false, error: 'Finish a lap on this circuit first.' });
+  if (!(await takeCommentSlot(redis, username, now))) {
+    return c.json<CommentResponse>({ posted: false, error: 'You just commented. Try again in a moment.' });
+  }
+  const { text, standalone } = commentBody(body.words, line);
+  try {
+    const parent = standalone ? postId : await ensureTimesThread(postId, day);
+    const comment = await reddit.submitComment({ id: parent, text, runAs: 'USER' });
+    if (comment.authorName.toLowerCase() !== username.toLowerCase()) {
+      await comment.edit({ text: attributed(text, username) });   // see attributed()
+    }
+    return c.json<CommentResponse>({ posted: true });
+  } catch (error) {
+    console.error('comment failed', error);
+    return c.json<CommentResponse>({ posted: false, error: "Couldn't post your comment." });
+  }
+});
+
+// JOIN: subscribes the player to this subreddit. Only from their tap.
+app.post('/api/join', async (c) => {
+  const username = context.username ?? null;
+  if (!username) return c.json<JoinResponse>({ joined: false, error: 'Log in to Reddit to join.' });
+  try {
+    await reddit.subscribeToCurrentSubreddit();
+    await markJoined(redis, username);
+    return c.json<JoinResponse>({ joined: true });
+  } catch (error) {
+    console.error('join failed', error);
+    return c.json<JoinResponse>({ joined: false, error: "Couldn't join right now." });
+  }
+});
+
+/**
  * Creates the post for `day` unless one already exists. The cron job, the
  * install trigger and the menu action can all race to call this.
  */
@@ -132,6 +237,11 @@ async function ensureDailyPost(day: number): Promise<{ id: string; created: bool
     },
   });
   await redis.set(dayPostKey(day), post.id);
+  try {
+    await ensureTimesThread(post.id, day);
+  } catch (error) {
+    console.error('times thread failed', error);   // made later, on the first COMMENT
+  }
   return { id: post.id, created: true };
 }
 

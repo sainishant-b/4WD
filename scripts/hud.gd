@@ -4,7 +4,9 @@ extends CanvasLayer
 ## map, speedometer, boost meter, start lights (three lamps lit red with the
 ## 3-2-1 beeps, all green on GO), an off-screen arrow to the next gate, a keyboard controls
 ## legend (key caps; H hides it, remembered in the settings), and the Results /
-## Game Over + Pause overlays. On touch it shows a pause button and no legend
+## Game Over + Pause overlays, a RESTART button under the car when it is
+## stuck (`show_stuck`, from game.gd), and a newcomer's moves hint under the
+## car at the start (`show_moves_hint`: SPIN TURN / SIDEWAYS as pads or keys). On touch it shows a pause button and no legend
 ## (the user: it covered the road; How to Play shows the pads). In a wide
 ## keyboard window the mini map sits bottom-left
 ## and the legend bottom-right, so the top row is only lap, timer and best.
@@ -16,6 +18,9 @@ extends CanvasLayer
 ##
 ## Nodes are created once in `_ready`; `_layout()` positions and sizes them and
 ## runs again whenever `Layout` flips (landscape <-> portrait, keyboard <-> touch).
+## On touch every readout is drawn at `TOUCH_SCALE` (the user, 2026-11-25: the
+## panels hid too much of the track next to the bigger thumb pads); the mute
+## button shrinks with them (`MuteButton.size_scale`) and is put back on exit.
 ##
 ## Styling follows the design system: gold next-gate arrow, Palette medal colors
 ## (as INK-outlined "sticker" titles on the cream card), and design-system modal
@@ -39,8 +44,17 @@ extends CanvasLayer
 ## (it pops when the streak grew), a live countdown to the next circuit, and
 ## (logged in) an opt-in switch that shows the streak as the player's Reddit
 ## user flair. Its gold button is Leaderboard, not Next.
+##
+## Under them a row of the player's own next steps on Reddit, each a separate
+## tap that does only what it says (Devvit's rules for acting as a user):
+## SHARE (Reddit's share sheet), COMMENT (the page's sheet shows what will be
+## posted from their account and takes their own words; nothing posts until
+## they confirm there) and JOIN r/<sub> (until they have). Logged out, a LOG IN
+## TO RANK button opens Reddit's log-in; the run is kept and counts after it.
 
 signal ui_action(action: String)
+
+const TOUCH_SCALE := 0.8   # the readouts' size on a touchscreen (1 = keyboard)
 
 const Speedometer := preload("res://scripts/speedometer.gd")
 const Minimap := preload("res://scripts/minimap.gd")
@@ -51,6 +65,7 @@ const LAMP_R := 17.0
 const LAMP_GAP := 52.0
 
 # Cream panels behind the readouts.
+var _s := 1.0          # size of what _layout() places: TOUCH_SCALE on touch, else 1
 var _p_lap: Panel      # landscape only; in portrait the lap shares the top bar
 var _p_time: Panel     # the timer card (landscape) / the whole top bar (portrait)
 var _p_best: Panel
@@ -117,9 +132,22 @@ var _daily_chips: HBoxContainer
 var _daily_next: Label
 var _flair_btn: Button          # opt-in: show the streak as Reddit user flair
 var _flair_on := false          # how the button's switch is drawn
+var _login_btn: Button          # logged out: Reddit's log-in prompt (the run counts after it)
+var _social_row: HBoxContainer  # SHARE / COMMENT / JOIN, each the player's own tap
+var _share_btn: Button
+var _comment_btn: Button
+var _join_btn: Button
+var _last_time: float = 0.0     # the finished race's time, for SHARE
+var _last_rank: int = 0         # today's place after it (0 = none), for SHARE
+var _last_players: int = 0
 var _next_circuit_at: int = 0   # Time.get_ticks_msec() when the next circuit starts; 0 = unknown
 
 var _pause_overlay: Control
+var _stuck_box: VBoxContainer   # "STUCK?" over a RESTART button, under the car
+var _stuck_label: Label
+var _stuck_button: Button
+var _moves_hint: PanelContainer   # a newcomer's start: SPIN TURN / SIDEWAYS under the car
+var _moves_tween: Tween
 
 
 func _ready() -> void:
@@ -270,6 +298,29 @@ func _ready() -> void:
 	_pause_button.pressed.connect(func(): ui_action.emit("pause"))
 	root.add_child(_pause_button)
 
+	# Stuck: the car drives itself and can't reverse, so game.gd brings this up
+	# under the car when it has crawled for a while.
+	_stuck_box = VBoxContainer.new()
+	_stuck_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_stuck_box.add_theme_constant_override("separation", 6)
+	_stuck_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stuck_box.visible = false
+	_stuck_label = _make_label(_stuck_box, "STUCK?", Palette.TEXT_LIGHT, true)
+	_stuck_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_stuck_button = Button.new()   # gold primary (theme default)
+	_stuck_button.focus_mode = Control.FOCUS_NONE
+	_stuck_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_stuck_button.pressed.connect(func(): ui_action.emit("retry"))
+	_stuck_box.add_child(_stuck_button)
+	root.add_child(_stuck_box)
+
+	# A newcomer's first races (game.gd): the two moves, under the car (behind
+	# it, as it drives up the screen) through the countdown.
+	_moves_hint = PanelContainer.new()
+	_moves_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_moves_hint.visible = false
+	root.add_child(_moves_hint)
+
 	_build_results_overlay(root)
 	_build_pause_overlay(root)
 
@@ -309,10 +360,10 @@ func _box(c: Control, ax: float, ay: float, x: float, y: float, w: float, h: flo
 	c.anchor_right = ax
 	c.anchor_top = ay
 	c.anchor_bottom = ay
-	c.offset_left = x
-	c.offset_top = y
-	c.offset_right = x + w
-	c.offset_bottom = y + h
+	c.offset_left = x * _s
+	c.offset_top = y * _s
+	c.offset_right = (x + w) * _s
+	c.offset_bottom = (y + h) * _s
 
 
 ## Places `c` across the top of the screen, `inset` px in from both sides.
@@ -321,14 +372,14 @@ func _span(c: Control, inset: float, y: float, h: float) -> void:
 	c.anchor_right = 1.0
 	c.anchor_top = 0.0
 	c.anchor_bottom = 0.0
-	c.offset_left = inset
-	c.offset_right = -inset
-	c.offset_top = y
-	c.offset_bottom = y + h
+	c.offset_left = inset * _s
+	c.offset_right = -inset * _s
+	c.offset_top = y * _s
+	c.offset_bottom = (y + h) * _s
 
 
 func _font(l: Label, size: int) -> void:
-	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_font_size_override("font_size", roundi(size * _s))
 
 
 func _layout() -> void:
@@ -336,11 +387,26 @@ func _layout() -> void:
 	_pause_button.visible = touch
 	_rebuild_hint(touch)
 
+	# Everything placed below is drawn at `_s` (smaller on touch); the mute button
+	# in the corner follows so it still fits the top bar.
+	_s = TOUCH_SCALE if touch else 1.0
+	MuteButton.size_scale = _s
 	if Layout.portrait:
 		_layout_portrait()
 	else:
 		_layout_landscape(touch)
+	_box(_stuck_box, 0.5, 0.5, -130, 34, 260, 110)   # just under the car
+	_font(_stuck_label, 20)
+	_stuck_button.text = "RESTART" if touch else "RESTART  (R)"
+	_stuck_button.add_theme_font_size_override("font_size", roundi(22 * _s))
+	_stuck_button.custom_minimum_size = Vector2(200, 56) * _s
+	_rebuild_moves_hint(touch)
+	_s = 1.0
 	_boost_bar.queue_redraw()
+
+
+func _exit_tree() -> void:
+	MuteButton.size_scale = 1.0   # other screens keep the full-size button
 
 	var narrow := Layout.portrait
 	for panel in _modal_panels:
@@ -402,6 +468,7 @@ func _layout_landscape(touch: bool) -> void:
 
 	_box(_speedo, 0.5, 1.0, -62, -160, 124, 124)
 	_box(_boost_bar, 0.5, 1.0, -62, -180, 124, 10)
+	_boost_cap.visible = true   # (a portrait phone hides it)
 	_font(_boost_cap, 12)
 	_box(_boost_cap, 0.5, 1.0, -62, -200, 124, 16)
 	_font(_delta_label, 28)
@@ -448,12 +515,22 @@ func _layout_portrait() -> void:
 	_place_hint(0.5, 0.0, 0, 184)
 	_font(_warn_label, 26)
 
-	_box(_speedo, 0.5, 1.0, -48, -128, 96, 96)
-	_box(_boost_bar, 0.5, 1.0, -48, -146, 96, 9)
-	_font(_boost_cap, 10)
-	_box(_boost_cap, 0.5, 1.0, -48, -163, 96, 14)
 	_font(_delta_label, 24)
-	_box(_delta_label, 0.5, 1.0, -100, -200, 200, 30)
+	if Layout.touch:
+		# The pads stand big and lifted in both corners (touch_controls.gd), so
+		# the gauge sits low in the gap under them, the boost bar under it (the
+		# pads' BOOST arms name it), and the split delta above the pads.
+		_boost_cap.visible = false
+		_box(_speedo, 0.5, 1.0, -42, -106, 84, 84)
+		_box(_boost_bar, 0.5, 1.0, -36, -19, 72, 8)
+		_box(_delta_label, 0.5, 0.5, -100, 112, 200, 30)
+	else:
+		_boost_cap.visible = true
+		_box(_speedo, 0.5, 1.0, -48, -128, 96, 96)
+		_box(_boost_bar, 0.5, 1.0, -48, -146, 96, 9)
+		_font(_boost_cap, 10)
+		_box(_boost_cap, 0.5, 1.0, -48, -163, 96, 14)
+		_box(_delta_label, 0.5, 1.0, -100, -200, 200, 30)
 
 
 ## Rebuilds the keyboard controls legend (key caps) for the current layout: a
@@ -471,11 +548,87 @@ func _rebuild_hint(touch: bool) -> void:
 	var fs := 13 if narrow else 14
 	if Game.is_controls_hidden():
 		_p_hint.add_child(HudStyle.controls_legend(false, 1, fs, [
-			"DRIVE", "FRONT", "REAR", "BOOST", "DRIFT", "PAUSE"
+			"FRONT", "REAR", "BOOST", "PAUSE"
 		], Palette.TEXT, [[["H"], "CONTROLS"]]))
 		return
 	var per_row := 3 if narrow else 2
 	_p_hint.add_child(HudStyle.controls_legend(false, per_row, fs, [], Palette.TEXT, [[["H"], "HIDE"]]))
+
+
+## The moves hint's rows for this layout: the pads (or keys) for each move and
+## its name, as How to Play shows them (instructions.gd TILES). Sized by `_s`.
+func _rebuild_moves_hint(touch: bool) -> void:
+	for child in _moves_hint.get_children():
+		_moves_hint.remove_child(child)
+		child.queue_free()
+	var sb := HudStyle.panel(12)
+	sb.set_content_margin_all(7.0 * _s)
+	sb.content_margin_left = 10.0 * _s
+	sb.content_margin_right = 13.0 * _s
+	_moves_hint.add_theme_stylebox_override("panel", sb)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", roundi(4 * _s))
+	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_moves_hint.add_child(rows)
+	var fs := roundi(14 * _s)
+	# [name, front pad arm, rear pad arm, keys]: front and rear opposite ways
+	# spins the car; the same way slides it sideways.
+	for move: Array in [["SPIN TURN", ">", "<", ["D", "<"]], ["SIDEWAYS", ">", ">", ["D", ">"]]]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", roundi(5 * _s))
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rows.add_child(row)
+		if touch:
+			row.add_child(HudStyle.pad_icon(move[1], fs + 16.0, Palette.POP))
+			row.add_child(_hint_plus(fs))
+			row.add_child(HudStyle.pad_icon(move[2], fs + 16.0, Palette.GOLD))
+		else:
+			row.add_child(HudStyle.cap(move[3][0], fs))
+			row.add_child(_hint_plus(fs))
+			row.add_child(HudStyle.cap(move[3][1], fs))
+		var word := Label.new()
+		word.text = move[0]
+		word.add_theme_font_size_override("font_size", roundi(15 * _s))
+		word.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		word.size_flags_vertical = Control.SIZE_FILL
+		HudStyle.style_panel_label(word, Palette.TEXT)
+		row.add_child(word)
+	# Centred just under the car, growing to fit its rows.
+	_moves_hint.anchor_left = 0.5
+	_moves_hint.anchor_right = 0.5
+	_moves_hint.anchor_top = 0.5
+	_moves_hint.anchor_bottom = 0.5
+	_moves_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_moves_hint.grow_vertical = Control.GROW_DIRECTION_END
+	_moves_hint.offset_left = 0.0
+	_moves_hint.offset_right = 0.0
+	_moves_hint.offset_top = 44.0 * _s
+	_moves_hint.offset_bottom = 44.0 * _s
+	_moves_hint.reset_size()
+
+
+func _hint_plus(fs: int) -> Label:
+	var plus := Label.new()
+	plus.text = "+"
+	plus.add_theme_font_size_override("font_size", fs)
+	plus.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	plus.size_flags_vertical = Control.SIZE_FILL
+	HudStyle.style_panel_label(plus, Palette.TEXT_MUTED)
+	return plus
+
+
+## A newcomer's moves hint (game.gd): fades in under the car, stays `seconds`,
+## fades out.
+func show_moves_hint(seconds: float) -> void:
+	if _moves_tween:
+		_moves_tween.kill()
+	_moves_hint.modulate.a = 0.0
+	_moves_hint.visible = true
+	_moves_tween = create_tween()
+	_moves_tween.tween_property(_moves_hint, "modulate:a", 1.0, 0.3)
+	_moves_tween.tween_interval(seconds)
+	_moves_tween.tween_property(_moves_hint, "modulate:a", 0.0, 0.4)
+	_moves_tween.tween_callback(func() -> void: _moves_hint.visible = false)
 
 
 ## H (keyboard only) hides or shows the controls legend, and remembers it.
@@ -888,6 +1041,29 @@ func _build_results_overlay(parent: Control) -> void:
 	_flair_btn.draw.connect(_draw_flair_switch)
 	_daily_box.add_child(_flair_btn)
 	Leaderboard.flair_changed.connect(_on_flair_changed)
+	# Logged out: Reddit's log-in prompt, in place of the place on the board.
+	_login_btn = Button.new()
+	_login_btn.text = "LOG IN TO RANK"
+	_login_btn.theme_type_variation = "ButtonSecondary"
+	_login_btn.custom_minimum_size = Vector2(0, 50)
+	_login_btn.add_theme_font_size_override("font_size", 17)
+	_login_btn.focus_mode = Control.FOCUS_NONE
+	_login_btn.visible = false
+	_login_btn.pressed.connect(func() -> void: Reddit.login())
+	_daily_box.add_child(_login_btn)
+	_daily_box.move_child(_login_btn, _daily_rank.get_index() + 1)
+	# The player's own next steps on Reddit: each one tap, each only what it says.
+	_social_row = HBoxContainer.new()
+	_social_row.add_theme_constant_override("separation", 8)
+	_social_row.visible = false
+	_daily_box.add_child(_social_row)
+	_share_btn = _social_button("SHARE", _on_share_pressed)
+	_comment_btn = _social_button("COMMENT", _on_comment_pressed)
+	_join_btn = _social_button("JOIN", _on_join_pressed)
+	# "JOIN r/<sub>" takes what is left and shortens a long name with "...".
+	_join_btn.clip_text = true
+	_join_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_join_btn.size_flags_stretch_ratio = 1.6
 
 	# NEW BEST: a gold sticker slapped over the card's top-right corner, beside
 	# the medal. It lives on the overlay, not in the card, so it moves nothing.
@@ -918,6 +1094,27 @@ func _build_results_overlay(parent: Control) -> void:
 		b.add_theme_font_size_override("font_size", 18)
 	var menu := _add_action_button(actions, "Menu", "menu", "ButtonGhost")
 	menu.add_theme_font_size_override("font_size", 16)
+
+
+## One of the card's SHARE / COMMENT / JOIN buttons: cream, a word, tight
+## padding (all three share one row of a phone-width card).
+func _social_button(text: String, on_press: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.theme_type_variation = "ButtonGhost"
+	b.custom_minimum_size = Vector2(0, 44)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.add_theme_font_size_override("font_size", 14)
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		var sb := b.get_theme_stylebox(state, "ButtonGhost").duplicate() as StyleBox
+		if sb:
+			sb.content_margin_left = 10.0
+			sb.content_margin_right = 10.0
+			b.add_theme_stylebox_override(state, sb)
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(on_press)
+	_social_row.add_child(b)
+	return b
 
 
 ## The gold plate behind today's rank: INK rim and lip, like a race number plate.
@@ -1028,6 +1225,7 @@ func _add_action_button(parent: Node, text: String, action: String, variation :=
 ## medal than this level had) makes the medal disc pop.
 func show_results(total: float, medal: String, best_total: float, best_lap: float, has_next: bool,
 		laps := 3, new_best := false, improved_by := 0.0, medal_up := false) -> void:
+	_last_time = total
 	if medal == "none":
 		_results_title.text = "NEW BEST" if new_best else "FINISHED"
 		_badge_color = Palette.GOLD if new_best else Palette.SURFACE
@@ -1142,6 +1340,8 @@ func show_daily_pending() -> void:
 	_set_next("")
 	_next_circuit_at = 0
 	_flair_btn.visible = false
+	_login_btn.visible = false
+	_social_row.visible = false
 	_results_next.visible = false
 	_results_board.visible = true
 	_daily_box.visible = true
@@ -1151,14 +1351,22 @@ func show_daily_pending() -> void:
 ## gold plate, the streak, a new-best chip and the countdown to the next circuit.
 func show_daily_result(info: Dictionary) -> void:
 	_clear_daily_chips()
+	_login_btn.visible = false
 	if info.is_empty():
 		_set_rank("COULDN'T REACH REDDIT", Palette.TEXT_MUTED)
 		_set_next("Your time is saved on this device.")
+		_show_social(false, 0, 0)
 		return
 	var rank := int(info.get("rank", 0))
 	var prev_rank := int(info.get("prev_rank", 0))
 	if not bool(info.get("accepted", false)):
-		_set_rank("LOG IN TO RANK", Palette.TEXT_MUTED)
+		if Reddit.username == "":
+			# Reddit's log-in; the page keeps this run and posts it after.
+			_rank_plate.visible = false
+			_daily_rank.visible = false
+			_login_btn.visible = true
+		else:
+			_set_rank("TIME NOT COUNTED", Palette.TEXT_MUTED)
 	elif rank > 0:
 		_show_plate(rank, int(info.get("players", 0)), prev_rank)
 		if prev_rank > rank:
@@ -1182,6 +1390,63 @@ func show_daily_result(info: Dictionary) -> void:
 	# Only a logged-in player has a flair to set.
 	_flair_btn.visible = bool(info.get("accepted", false))
 	_show_flair_state(bool(info.get("flair_on", Reddit.flair_on)), "")
+	_show_social(bool(info.get("accepted", false)), rank, int(info.get("players", 0)))
+
+
+## The SHARE / COMMENT / JOIN row. SHARE always (it works logged out too);
+## COMMENT once the time is on today's board (`rank` > 0); JOIN for a logged-in
+## player who has not joined yet.
+func _show_social(accepted: bool, rank: int, players: int) -> void:
+	_last_rank = rank if accepted else 0
+	_last_players = players
+	_share_btn.visible = true
+	_share_btn.disabled = false
+	_comment_btn.visible = accepted and rank > 0
+	_comment_btn.disabled = false
+	_comment_btn.text = "COMMENT"
+	_join_btn.visible = Reddit.username != "" and not Reddit.joined
+	_join_btn.disabled = false
+	_join_btn.text = "JOIN r/" + Reddit.subreddit if Reddit.subreddit != "" else "JOIN"
+	_social_row.visible = true
+
+
+## SHARE: Reddit's share sheet for this post, with the time (and place) in it.
+func _on_share_pressed() -> void:
+	var circuit := "fourwd Daily Circuit #%d" % Reddit.day if Reddit.day > 0 else "fourwd"
+	var text := "I drove %s in %s" % [circuit, Game.format_time(_last_time)]
+	if _last_rank > 0:
+		text += ", #%d of %d today" % [_last_rank, _last_players]
+	Reddit.share(circuit, text + ". Can you beat it?", func(_result: String) -> void: pass)
+
+
+## COMMENT: the page's sheet does the asking; the button only reports back.
+func _on_comment_pressed() -> void:
+	_comment_btn.disabled = true
+	Reddit.comment(func(result: String) -> void:
+		if not is_instance_valid(_comment_btn):
+			return
+		if result == "posted":
+			_comment_btn.text = "COMMENTED"   # stays disabled: one per finish
+			UiFeel.sound("pop")
+		else:
+			_comment_btn.disabled = false
+	)
+
+
+## JOIN r/<sub>: subscribes the player (this tap is the ask: the label says it).
+func _on_join_pressed() -> void:
+	_join_btn.disabled = true
+	_join_btn.text = "JOINING..."
+	Reddit.join(func(ok: bool) -> void:
+		if not is_instance_valid(_join_btn):
+			return
+		if ok:
+			_join_btn.text = "JOINED"   # stays disabled
+			UiFeel.sound("pop")
+		else:
+			_join_btn.disabled = false
+			_join_btn.text = "JOIN r/" + Reddit.subreddit if Reddit.subreddit != "" else "JOIN"
+	)
 
 
 func _on_flair_pressed() -> void:
@@ -1325,6 +1590,16 @@ func show_game_over(hits: int, lap: int, laps: int, elapsed: float) -> void:
 
 func hide_results() -> void:
 	_results_overlay.visible = false
+
+
+## The RESTART button under the car (game.gd: the car is stuck); pops in.
+func show_stuck(on: bool) -> void:
+	if on == _stuck_box.visible:
+		return
+	_stuck_box.visible = on
+	if on:
+		_moves_hint.visible = false   # the same spot
+		_pop_in(_stuck_box, 0.0)
 
 
 func show_pause(p: bool) -> void:

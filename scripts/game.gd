@@ -13,6 +13,16 @@ extends Node2D
 ## the race as GAME OVER, with nothing saved and the next level not unlocked.
 ## The HUD pips, How to Play and the level screen all read the limit from here.
 ## Single-player only (the hidden multiplayer has no fail flow).
+##
+## The car drives itself and has no reverse (since 2026-11-25), so it can end
+## up nose-in against a wall: crawling slower than `STUCK_SPEED` for
+## `STUCK_TIME` s brings up the HUD's RESTART button (R on a keyboard), which
+## goes again once the car gets moving.
+##
+## A newcomer (`Game.is_newcomer()`) sees the two moves under the car through
+## the countdown and `MOVES_HINT_AFTER_GO` s after GO. Leaving the game mid-race
+## (another app or tab, a click outside the page) pauses it (`Game.auto_pause`),
+## so the car is not left driving itself into a wall.
 
 const CheckpointScene := preload("res://scenes/Checkpoint.tscn")
 const CarScene := preload("res://scenes/Car.tscn")
@@ -22,6 +32,9 @@ enum State { COUNTDOWN, RACING, FINISHED }
 # The touch that ends the race. 3 until 2026-11-21, when the user found the
 # game "still very difficult" and asked for 5.
 const MAX_WALL_TOUCHES := 5
+const STUCK_SPEED := 30.0   # px/s: slower than this counts as stuck ...
+const STUCK_TIME := 3.0     # ... for this long, and RESTART comes up
+const MOVES_HINT_AFTER_GO := 3.0   # s the newcomer's moves hint stays after GO
 
 @onready var _cars := $Cars
 @onready var _hud := $HUD
@@ -45,6 +58,7 @@ var _sfx_warn: AudioStreamPlayer
 var _last_count: int = -1
 var _wall_touches: int = 0
 var _casual: bool = false          # this race is casual (see the header)
+var _stuck_t: float = 0.0          # s the car has been crawling (see the header)
 
 var _laps: int = 3
 var _lap: int = 1
@@ -82,6 +96,8 @@ func _ready() -> void:
 	_hud.set_speed_max(_lv["max_speed"])
 	_hud.set_wall_touches(0, 0 if Net.is_multiplayer or _casual else MAX_WALL_TOUCHES)
 	_hud.show_countdown("3")
+	if not Net.is_multiplayer and Game.is_newcomer():
+		_hud.show_moves_hint(_countdown_t + MOVES_HINT_AFTER_GO)
 
 	_sfx_checkpoint = _make_sfx("res://audio/checkpoint.wav")
 	_sfx_finish = _make_sfx("res://audio/finish.wav")
@@ -226,6 +242,7 @@ func _process(delta: float) -> void:
 				_hud.set_boost(_car.boost_meter)
 				_hud.set_car(_car.global_position, _car.rotation)
 				_update_arrow()
+				_watch_stuck(delta)
 			if _go_hide_t > 0.0:
 				_go_hide_t -= delta
 				if _go_hide_t <= 0.0:
@@ -242,6 +259,17 @@ func _begin_race() -> void:
 	_hud.show_countdown("GO!")
 	if _sfx_go.stream != null:
 		_sfx_go.play()
+
+
+## Brings up RESTART once the car has crawled for `STUCK_TIME` s; a real speed
+## (twice `STUCK_SPEED`) clears it.
+func _watch_stuck(delta: float) -> void:
+	var speed: float = _car.velocity.length()
+	if speed < STUCK_SPEED:
+		_stuck_t += delta
+	elif speed > STUCK_SPEED * 2.0:
+		_stuck_t = 0.0
+	_hud.show_stuck(_stuck_t >= STUCK_TIME)
 
 
 func _update_arrow() -> void:
@@ -325,6 +353,7 @@ func _game_over() -> void:
 		_car.set_physics_process(false)
 	_touch.set_enabled(false)
 	_hud.set_arrow(false, 0.0)
+	_hud.show_stuck(false)
 	_hud.hide_countdown()
 	if _sfx_warn.stream != null:
 		_sfx_warn.pitch_scale = 0.45
@@ -338,6 +367,7 @@ func _finish() -> void:
 		_car.set_physics_process(false)
 	_touch.set_enabled(false)   # the results card owns the screen now
 	_hud.set_arrow(false, 0.0)
+	_hud.show_stuck(false)
 	if _sfx_finish.stream != null:
 		_sfx_finish.play()
 	if Net.is_multiplayer:
@@ -385,6 +415,17 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_ESCAPE or event.physical_keycode == KEY_P:
 			if _state == State.RACING or _paused:
+				_toggle_pause()
+		elif event.physical_keycode == KEY_R and _state == State.RACING and not _paused \
+				and _stuck_t >= STUCK_TIME:
+			_on_ui_action("retry")   # the RESTART button's key
+
+
+## Leaving mid-race pauses it (see the header).
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+			if Game.auto_pause and _state == State.RACING and not _paused and not Net.is_multiplayer:
 				_toggle_pause()
 
 

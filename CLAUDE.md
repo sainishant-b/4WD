@@ -41,7 +41,8 @@ entry. When in doubt, add one — short is fine.
   (`scripts/leaderboard.gd`) — the online leaderboard: the Reddit server when `Reddit` is there
   (per-level boards + OVERALL), else Appwrite (per level; no-op until its IDs are filled);
   `MuteButton` (`scripts/mute_button.gd`) — the speaker button in the top-right corner of every
-  screen. **Keep that corner free** on every screen (`MuteButton.RESERVED_*`); `UiFeel`
+  screen. **Keep that corner free** on every screen (`MuteButton.RESERVED_*`, times its
+  `size_scale`, which the race HUD shrinks on touch); `UiFeel`
   (`scripts/ui_feel.gd`) — every button presses in and clicks, a new screen's buttons fade in,
   the interface sounds (`sound()`), phone buzz (`buzz()`); `Transition`
   (`scripts/transition.gd`) — the striped curtain between screens: **change scenes through
@@ -89,9 +90,14 @@ entry. When in doubt, add one — short is fine.
   `godot --headless --fixed-fps 60 --path . -s tests/rules_test.gd`. Run it after touching
   `game.gd`, the wall-contact code in `car.gd`, or `LEVELS`. `handling_test.gd` drives the real
   car on an open floor and checks the steering settles (wheels straight at once, no spinning on
-  after letting go, no speed gained in a turn, pivot and handbrake still turn it):
+  after letting go, no speed gained in a turn, the pivot still turns it, the car drives itself
+  and a boost is one burst a press):
   `godot --headless --fixed-fps 60 --path . -s tests/handling_test.gd`. Run it after touching
-  the steering, tyre or traction code in `car.gd`. `capture_screens.gd` regenerates
+  the steering, tyre or traction code in `car.gd`. `leaderboard_test.gd` checks the Reddit path
+  against a stand-in server (boards, the results card and its next steps):
+  `godot --headless --fixed-fps 60 --path . -s tests/leaderboard_test.gd` (keep the fixed fps:
+  the rank roll is timed). Run it after touching `reddit.gd`, `leaderboard.gd` or the results
+  card. `capture_screens.gd` regenerates
   `docs/screenshots/`; it needs a real window, so launch it only through `run_offscreen.ps1`
   (its own invisible desktop). Never start a capture window on the user's desktop, hidden or
   not: it takes keyboard focus and swallows their typing.
@@ -170,6 +176,16 @@ entry. When in doubt, add one — short is fine.
   and a countdown (`nextCircuitInMs` from the server); its gold button is Leaderboard -> TODAY.
   **Streak flair is opt-in only** (`reddit/src/server/flair.ts`, the card's toggle): never set a
   player's flair without their tap, and always put their own flair back when it goes off.
+  **The card's next steps** (2026-11-25, from Reddit's hackathon guide; the user chose to let
+  players add their own words): SHARE (Reddit's share sheet), COMMENT, JOIN r/<sub>, and LOG IN
+  TO RANK when logged out (`showLoginPrompt`; the run is kept in `localStorage` and posted after
+  the reload). Devvit's rules for acting as a user apply: only from the player's own tap, a
+  label that says exactly what happens, each a separate choice, never needed to play. COMMENT
+  only opens the page's HTML sheet (`game.ts`), which shows the exact text and account and posts
+  only on confirm; a plain time goes as a reply under the app's pinned times thread
+  (`reddit/src/server/social.ts`), the player's own words make it top-level. Until Reddit
+  approves the app, user actions post from the app account, so the server adds "— u/name".
+  `devvit.json` has a `_direct_launch` entry (`game.html`) for Reddit's game lists.
   **Avatars**: board rows carry the player's snoovatar URL (`reddit/src/server/avatars.ts`,
   cached a day; Reddit-hosted https only). The page crops it to a 96 px PNG for Godot
   (`FWS.avatar`, `src/client/avatar-image.ts`); a test script must not name `AvatarBadge`
@@ -185,21 +201,38 @@ entry. When in doubt, add one — short is fine.
 
 ## Controls
 
-Desktop: **W/S** drive · **A/D** front wheels · **←/→** rear wheels · **Shift/C** boost · **Space** handbrake · **Esc/P** pause · **H** hide/show the race HUD's controls legend (saved).
+**The car drives itself** (auto-gas, 2026-11-25; the user: the same experience on desktop and
+mobile "so the leaderboard is actually fair"): no throttle, brake, drift or reverse on any
+device. Keyboard and pads match key for arm; never give one device a control the other lacks.
+Desktop: **A/D** front wheels · **←/→** rear wheels · **W** or **↑** boost (one burst a press) ·
+**Esc/P** pause · **R** restart when stuck · **H** hide/show the race HUD's controls legend
+(saved).
 Wide keyboard HUD: mini map bottom-left, legend bottom-right; touch layouts keep the mini map
 up top (the bottom corners are the pads') and show **no legend in a race** (the user: it
 covered the road). The Reddit loading screen draws the same legend in HTML
 (`reddit/src/client/game.ts`, pads as SVG in `padIcon`); keep it in step with
 `KEYBOARD_LEGEND` / `TOUCH_LEGEND`. The in-race keyboard strip and the How to Play legend both
 come from `HudStyle.controls_legend()`; change the controls there too. On touch, every pad icon
-is `HudStyle.pad_icon()`, a small copy of the real pad (red FRONT / gold REAR ring, knob pushed
-the way to slide); keep it looking like `touch_controls.gd`'s pads.
-Touch (phones, incl. the Reddit web view): two thumb pads — **left** = front wheels, **right** =
-rear wheels (slide left/right) · either pad **up** = accelerate · **both up** = boost · **one
-down** = handbrake/drift · **both down** = brake/reverse · **II** button = pause. This scheme is
-the user's own design; don't change the gestures without asking. Steering on the pads is gentle
-near the middle (the user found it too sensitive): `STEER_TRAVEL` 60 px for full lock, curved by
-`STEER_CURVE` 1.7.
+is `HudStyle.pad_icon()`, a small copy of the real pad (red FRONT / gold REAR ring round four
+D-pad arms, the one to press lit); keep it looking like `touch_controls.gd`'s pads.
+Touch (phones, incl. the Reddit web view): two thumb pads — **left** = front wheels, **right**
+= rear wheels (press the left/right arms) · the **BOOST** arm on top of either pad = boost · **II**
+button = pause · the RESTART button when stuck. This scheme is the user's own design; don't
+change it without asking. The pads are **fixed buttons, not joysticks** (2026-11-25, the user:
+they must "stay at a place" and be pressed): they sit still in the bottom corners and a finger
+presses the arm it is on, read from the pad's centre (`pressed_at()`), never from where it
+landed; between BOOST and a side arm presses both. Don't make them follow the thumb again.
+The pads are big (`PAD_RADIUS` 86, arms 46 px) and lifted `BOTTOM_MARGIN` off the bottom edge
+(the user, 2026-11-25: bigger, "a bit higher up so it is easier to press"); a press reaches
+the car on the next physics step (published at once, merged again in `InputState`'s
+`_physics_process`), keep it that way (the user felt the old two-frame lag).
+**Boost** is one burst a press (`boost_time`), then the meter refills (`boost_recharge`);
+holding never fires another (the user: "one boost for one stretch").
+**Stuck**: with no reverse, `game.gd` brings up RESTART after `STUCK_TIME` s under
+`STUCK_SPEED`. **Leaving mid-race** (another app or tab, a click outside) pauses the race
+(`Game.auto_pause`; the screenshot script turns it off). A **newcomer** (fewer than two levels
+finished, `Game.is_newcomer()`) sees SPIN TURN / SIDEWAYS under the car through the countdown
+(`hud.gd` `show_moves_hint`), the guide's "contextual hints" in place of a forced How to Play.
 
 ## Conventions
 
@@ -210,16 +243,16 @@ near the middle (the user found it too sensitive): `STEER_TRAVEL` 60 px for full
   road so its inner edge is the wall. Keep the box matched to the car's drawing.
 - **Keep the car planted** (the user found it drifted into walls): `car.gd` `traction` pulls the
   sideways slide toward the wheels' no-slip motion (30/s); grip 1400, rear stiffer than front. Don't
-  loosen these without asking. The handbrake is the drift button.
+  loosen these without asking. There is no handbrake / drift any more (2026-11-25).
 - **No oversteer** (2026-11-23, the user: "the car over steers, the wheels are not coming back to
   0 degrees fast enough"): the wheels centre at `steer_return` (14 rad/s, faster than turn-in),
-  `yaw_hold` (20/s) stops the car spinning on once they are straight (off on the handbrake),
+  `yaw_hold` (20/s) stops the car spinning on once they are straight,
   `traction` turns the velocity without changing its size (a turn must never add speed), and the
-  lock shrinks by the cruising speed (`lock_factor()`; the handbrake keeps full lock).
+  lock shrinks by the cruising speed (`lock_factor()`).
   `tests/handling_test.gd` guards it; don't undo any of these without asking.
 - **Speed builds gradually** (the user: it hit full speed instantly on a phone): the per-level
   `accel_force`, `rolling_resistance`, `drag` and `boost_accel` were cut to 0.4x on 2026-11-21
-  (same cruising speed, ~3 s to reach it) and `brake_force` is 1200. Scale drive and resistance
+  (same cruising speed, ~3 s to reach it). Scale drive and resistance
   together to change how fast it builds without moving the top speed; don't make it snappier
   without asking. **Slower and wider for phones** (2026-11-22, the user): speeds x0.8 (drive and
   `boost_accel` x0.8, `drag` / 0.8, so it builds as gradually) and roads x1.3; don't speed the
@@ -262,6 +295,9 @@ near the middle (the user found it too sensitive): `STEER_TRAVEL` 60 px for full
   `HudStyle.style_panel_label` (no outline); text straight over the track uses
   `style_floating_label` (white, INK halo). Menu screens start their `_build()` with
   `HudStyle.add_backdrop(self)`; their titles use `style_title()` (white on a hard INK shadow).
+  On touch the race HUD is drawn at `hud.gd` `TOUCH_SCALE` (0.8; the user wanted more of the
+  track in view beside the big pads): place readouts in `_layout_*()` with `_box()` / `_span()` /
+  `_font()`, which apply it, never by setting offsets or font sizes directly.
 - **Polish stays minimal** (the user, 2026-11-23: "dont go overboard ... keep it minimal in
   taste and smooth and high resolution"): short eased tweens (0.2-0.45 s, back-out for things
   landing), one sound per moment, everything drawn as vectors (`_draw`, SVG on the Reddit
@@ -270,3 +306,22 @@ near the middle (the user found it too sensitive): `STEER_TRAVEL` 60 px for full
 - **Smooth edges by hand.** The Compatibility renderer has no 2D MSAA and `Polygon2D.antialiased`
   does nothing, so pass `antialiased = true` to `Line2D` / `draw_line` / `draw_arc` / `draw_circle`,
   and call `HudStyle.feather(polygon)` on opaque `Polygon2D`s that sit on a contrasting colour.
+- **Mind the draw calls (phones).** Rects that share a texture batch into one draw call, but
+  every polygon, `draw_circle` and antialiased line is a draw call of its own, and a big
+  custom-drawn node submits all its commands every frame, on screen or not. So many small
+  static shapes (scenery) are drawn as `HudStyle.draw_disc()` / `draw_disc_line()` discs and
+  rects, not circles and lines, and per-frame drawing redraws only on change. A portrait race
+  is ~275 draw calls (it was ~1,640 before 2026-11-25, the user: low frame rate on mobile);
+  check `Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME` after adding anything to the race.
+  On Reddit the page caps the device pixel ratio the engine sees at 2 (`game.ts`
+  `MAX_PIXEL_RATIO`).
+- **Never redraw polygons every frame** (2026-11-26, the user: low frame rate on desktop). Each
+  polygon a `_draw()` makes (`draw_colored_polygon`, `draw_circle`, antialiased lines and
+  polylines, StyleBoxFlat) is a vertex buffer rebuilt on every `queue_redraw()`, which through
+  a browser's WebGL cost a race ~20 ms a frame. Draw a shape once and animate it with its
+  node's `position` / `rotation` / `scale` / `self_modulate` (or a shader uniform, like the
+  speedometer's arc); per-frame redraws may hold only rects (`draw_rect`,
+  `draw_texture_rect`, which batch and build nothing). The car, mini map, speedometer, boost
+  pads and speed lines all work this way. To see the browser's cost without a browser, run the
+  game natively with `--rendering-driver opengl3_angle` (the same ANGLE/Direct3D path; vsync off
+  to read the frame time).

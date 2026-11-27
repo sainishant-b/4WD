@@ -5,8 +5,10 @@ Steer both axles the same way and the car **crab-walks** sideways; steer them op
 and it does a **tight pivot**. Race a looped **circuit**: hit the checkpoint gates in order
 and cross the start/finish line to complete a lap. A **ranked** race is **one lap**, and **the
 fifth wall hit is game over**. **Casual** races are **three laps** on any map with no wall-hit
-limit, just the time. Gold **boost pads** fling you down the straights. The handling is a
-sim-ish slip-angle model (see Tuning).
+limit, just the time. **The car drives itself**: you only steer the two axles and fire a
+boost, with exactly the same controls on a keyboard and a phone, so the leaderboard is fair.
+Gold **boost pads** fling you down the straights. The handling is a sim-ish slip-angle model
+(see Tuning).
 
 Race through **7 levels** of rising difficulty (one for each day of the week, Monday the
 easiest), beating one-lap target times for **gold / silver / bronze medals** — finishing a level
@@ -54,45 +56,48 @@ smooth edges come from anti-aliased lines and circles, not a project setting. Sc
 
 ### Controls (desktop)
 
+The car accelerates by itself from GO: there is no throttle, brake, drift or reverse.
+
 | Key | Action |
 |-----|--------|
-| **W / S** | throttle / brake-reverse |
 | **A / D** | steer **front** wheels |
 | **← / →** | steer **rear** wheels |
-| **Shift** *(or **C**)* | boost (burns the boost meter) |
-| **Space** | handbrake (drift) |
+| **W** or **↑** | boost: one burst a press, then the meter refills (~5 s) |
 | **Esc / P** | pause (Resume / Restart / Menu) |
+| **R** | restart, when the car is stuck and the RESTART button is up |
 | **H** | hide / show the controls legend (remembered) |
 
 Restart and "next level" are on the pause and results screens. During a keyboard race the same
 list sits on the screen as a strip of **key caps** (none on touch, where it would cover the road).
 It is built by `HudStyle.controls_legend()` in `ui/hud_style.gd`. **How to Play** is pictures, not
 sentences: four tiles (FRONT, REAR, SPIN TURN, SIDEWAYS), each a little car with its wheels
-turned, the keys or pads that do it and its name, then "5 WALL HITS = OUT" and the rest of the
-controls. On touch the pads are drawn like the real ones: the red or gold ring with its knob
-pushed the way to slide.
+turned, the keys or pads that do it and its name, then "AUTO GAS - JUST STEER", "5 WALL HITS =
+OUT" and the boost. On touch the pads are drawn like the real ones: the red or gold ring round
+its three arms, with the arm to press lit.
 
 ### Controls (touch)
 
 Two thumb pads appear at the bottom of the screen on a phone, in a browser that reports a
 touchscreen, on any device the moment you touch the screen, or when you click a phone-shaped window
-with the mouse (a desktop browser's mobile view; the mouse then drags one pad at a time). Pressing
-a key hides them again. A pad re-centres under your thumb wherever it lands in its half of the
-lower screen, so every gesture is relative to where you touched.
+with the mouse (a desktop browser's mobile view; the mouse then presses one pad at a time).
+Pressing a key hides them again. They are two big pads that stay put in the bottom corners,
+lifted a little off the edge where a thumb rests, each with a left and a right arm and a gold
+BOOST arm on top: press the arm you want, like a key. A press reaches the car on the very next
+physics step.
 
 | Gesture | Action |
 |---------|--------|
-| **Left pad** left / right | steer **front** wheels |
-| **Right pad** left / right | steer **rear** wheels |
-| Push **either** pad up | accelerate (further = more throttle) |
-| Push **both** pads fully up | boost |
-| Pull **one** pad down | handbrake (drift); keep the other up for a power slide |
-| Pull **both** pads down | brake, then reverse |
+| **Left pad** left / right | steer **front** wheels (full lock, like A / D) |
+| **Right pad** left / right | steer **rear** wheels (full lock, like ← / →) |
+| **BOOST** arm on either pad | one boost (like W / ↑); gold = ready, it fills back up after |
 | **II** button (top right) | pause |
+| **RESTART** button | appears under the car when it is stuck |
 
-The pads are true multi-touch (`scripts/touch_controls.gd`), so both axles can be steered while
-accelerating. Steering starts gently: a small slide turns the wheels a little, a full slide
-(60 px) gives full lock. The thresholds are constants at the top of that script.
+The pads are true multi-touch (`scripts/touch_controls.gd`) fixed buttons: a finger presses the
+arm it is on, measured from the pad's centre, so a thumb between BOOST and the left arm boosts
+and steers at once, and sliding round the pad changes the arms. Pressed arms sink and light
+up. The
+thresholds are constants at the top of that script.
 
 ### Screen sizes
 
@@ -107,15 +112,18 @@ the window is resized across the two.
   diagonally without spinning.
 - **Tight pivot:** hold **D** and **←** (front right, rear left) → it rotates in a very
   small circle.
-- **Handbrake slide:** carry speed into a corner and tap **Space** → the rear breaks loose for
-  a drift; overcook the entry and it'll spin. The handling is **sim-ish** — momentum, weight,
-  and grip you can overdrive, though without the handbrake the car stays planted and goes where
-  its wheels point. Drifts lay **skid marks** and tyre **smoke**; scraping a wall throws
+- **No brakes, so steer early:** the car is always on the gas. In a hairpin swing the rear
+  the other way (a pivot) to turn tighter. The handling is **sim-ish** — momentum, weight and
+  grip you can overdrive, but the car stays planted and goes where its wheels point. Slides lay
+  **skid marks** and tyre **smoke**; scraping a wall throws
   **sparks**, and a counted hit bursts sparks and bits and **shakes** the screen. Fast, the
   tail lights leave red **light trails** and **speed lines** stream past (`scripts/car_fx.gd`,
   with a sound for each: boost, crash, scrape).
-- **Boost:** hold **Shift** (or push both thumb pads fully up) on a straight to burst past your normal top
-  speed; it drains the boost meter, refills when you let off, and the camera pulls out as you surge.
+- **Boost:** press **W** or **↑** (or a pad's BOOST arm) on a straight: one burst past your
+  normal top speed that empties the meter, which refills in about 5 s, and the camera pulls out
+  as you surge.
+- **Stuck?** With no reverse, a car pinned against a wall for 3 s gets a **RESTART** button
+  under it (**R** on a keyboard).
 
 ## Track, levels & progression
 
@@ -298,9 +306,10 @@ npm run dev            # devvit playtest: uploads and installs to your test subr
 ```
 
 The touch controls have their own headless test, run from the project root:
-`godot --headless --fixed-fps 60 --path . -s tests/touch_test.gd` (37 checks: steering, throttle,
-boost, drift, brake, pause, the portrait/landscape switch, and the mouse driving the pads in a
-phone-shaped window). The track geometry has one too:
+`godot --headless --fixed-fps 60 --path . -s tests/touch_test.gd` (steering, the BOOST arms,
+the car driving itself, one boost a press, RESTART when stuck, pause, leaving mid-race pausing
+it, the newcomer's moves hint, the portrait/landscape
+switch, and the mouse pressing the pads in a phone-shaped window). The track geometry has one too:
 `godot --headless --path . -s tests/track_test.gd` (no folded edges, no over-tight bends, the
 road never running into itself, gates and start slot on the road, and every boost pad on the
 road, clear of the gates, with room after it, for all 7 levels and the multiplayer track). And the rules:
@@ -309,7 +318,10 @@ difficulty order, no obstacles, ranked one lap vs casual three with no limit, an
 five-wall-hits rule: what counts as one hit, the warnings, and game over). And the handling:
 `godot --headless --fixed-fps 60 --path . -s tests/handling_test.gd` (letting go of the steering
 straightens the wheels at once and the car stops turning soon after, a held turn never speeds
-the car up, and the pivot and the handbrake still swing it round).
+the car up, the pivot still swings it round, it drives itself to its cruise, and a boost is one
+burst a press that refills in `boost_recharge`). And the Reddit path against a stand-in
+server: `godot --headless --fixed-fps 60 --path . -s tests/leaderboard_test.gd` (the boards, the
+results card's place, streak, flair, SHARE / COMMENT / JOIN and LOG IN).
 
 - **Why a custom loader:** Reddit's web view blocks inline `<script>`/`<style>`, which Godot's
   default `index.html` uses. `tools/export-godot.mjs` discards that page and keeps only the engine
@@ -320,7 +332,8 @@ the car up, and the pivot and the handbrake still swing it round).
   this machine, the script stops it after a short grace period and carries on.)
 - **Post flow:** the post shows `splash.html` inline (tiny, instant): the day, today's circuit
   drawn from `src/client/tracks.ts` (written from the game by `tools/track-shapes.gd` during
-  `npm run export:godot`) with a gold dot lapping it, and your best, rank and streak. Tapping Drive opens `game.html`
+  `npm run export:godot`) as a night circuit with a racer lapping it, the steering demo beside
+  it (tyres rolling as they steer), and your best, rank and streak. Tapping Drive opens `game.html`
   expanded, and only then is the engine downloaded. The game opens on Today's Circuit.
 - **Engine download:** the export also writes `index.wasm.gz` (37.7 MB -> 9.7 MB), and
   `src/client/engine-files.ts` unzips it in the browser as it arrives and keeps it in the Cache
@@ -328,11 +341,14 @@ the car up, and the pivot and the handbrake still swing it round).
   along the loading bar; the game then opens behind the same striped curtain it uses between
   screens (`scripts/transition.gd`). The plain `index.wasm` stays as the
   fallback for browsers without `DecompressionStream`.
-- **Server** (`src/server`): `GET /api/init`, `POST /api/run`, `GET /api/leaderboard`, a daily cron
-  (00:00 UTC) and a moderator menu item that create the day's post. Data lives in Devvit's redis.
-- **Game ↔ server bridge:** `game.ts` exposes `window.FWS` (`init` JSON + `request(...)`); the Godot
-  side reaches it with `JavaScriptBridge.get_interface("FWS")` (`scripts/reddit.gd`) to read the
-  day, post finished races and load the boards.
+- **Server** (`src/server`): `GET /api/init`, `POST /api/run`, `GET /api/leaderboard`, the
+  results card's COMMENT (`/api/comment`) and JOIN (`/api/join`), a daily cron (00:00 UTC) and a
+  moderator menu item that create the day's post (with a pinned times-thread comment). Data lives
+  in Devvit's redis.
+- **Game ↔ server bridge:** `game.ts` exposes `window.FWS` (`init` JSON + `request(...)`, and
+  `login()` / `share()` / `comment()` for Reddit's prompts and the COMMENT sheet); the Godot side
+  reaches it with `JavaScriptBridge.get_interface("FWS")` (`scripts/reddit.gd`) to read the day,
+  post finished races, load the boards and offer the results card's next steps.
 - **Player-facing README:** `reddit/README.md` (required for Devpost and app review). A draft of
   the Devpost text is in `docs/DEVPOST.md`.
 
@@ -344,25 +360,24 @@ The handling is a **sim-ish slip-angle (bicycle) model** in `scripts/car.gd`. Se
 - **Grip / slide:** `grip_accel` (cornering grip before the tyre slides),
   `cornering_stiffness_front` / `cornering_stiffness_rear` (lower rear = more oversteer),
   `traction` (how fast a sideways slide is pulled back toward where the wheels point; 0 = slides
-  freely), `handbrake_traction` (the share of that kept on the handbrake),
-  `handbrake_rear_grip` (how far the handbrake frees the rear).
+  freely).
 - **Weight:** `yaw_inertia` (higher = heavier, slower rotation), `rolling_resistance` / `drag`
   (coast-down). The car cruises where the level's `accel_force` meets that resistance, so
   scaling all three together changes how quickly speed builds without moving the top speed.
-  `brake_force` is the brakes' extra deceleration.
+  The car is always on full throttle; there are no brakes.
 - **Steering:** `steer_sensitivity` (how fast the wheels turn in), `steer_return` (how fast
   they come back to straight), `yaw_hold` (how fast the car's spin settles to what the wheels
   ask; higher = stops turning sooner after you let go), `high_speed_lock` (lock retained at
-  cruising speed; the handbrake always gets full lock), `max_steer_aligned_deg` /
+  cruising speed), `max_steer_aligned_deg` /
   `max_steer_opposed_deg`. A turn never adds speed: `traction` turns the car's velocity without
   changing its size.
 - **Camera feel:** the camera dollies **out** as you speed up (more road visible) and back in when
   slow — tune with `camera_zoom_rest`, `camera_zoom_at_top` (fraction of rest zoom held at top
-  speed), and `camera_zoom_lerp` (how fast it eases). Braking/handbraking lights the **rear brake
-  lights**.
-- **Boost:** held boost adds forward thrust and a higher speed ceiling, burning a meter that refills
-  when idle — `boost_accel`, `boost_speed_mult` (ceiling = this × top speed), `boost_duration`,
-  `boost_recharge_rate`, `boost_min_to_fire`, `boost_decel` (overspeed bleed-off), `boost_zoom_out`.
+  speed), and `camera_zoom_lerp` (how fast it eases).
+- **Boost:** one press with a full meter adds forward thrust and a higher speed ceiling for
+  `boost_time`, then the meter refills over `boost_recharge` — `boost_accel`, `boost_speed_mult`
+  (ceiling = this × top speed), `boost_time`, `boost_recharge`, `boost_decel` (overspeed
+  bleed-off), `boost_zoom_out`.
 - **Boost pads:** `pad_kick` (instant px/s), `pad_accel` and `pad_time` (the push).
 
 Speed bleeds in corners naturally (no artificial cap). Per-level top speed and acceleration come

@@ -2,6 +2,183 @@
 
 Running history of major changes. Newest on top. See `CLAUDE.md` for when to add an entry.
 
+## 2026-11-26
+
+- **Smoother on desktop: a race frame in the browser went from ~28 ms to ~6 ms.** *Why:* the user:
+  "the game is lagging for me on desktop, just the framerate". Measured in Edge at this laptop's
+  size (2843x1522 canvas, 175% scaling, AMD Radeon 780M): menus ran at 300+ fps but a race at
+  ~33 fps, with ~28 ms of each frame spent waiting on the browser's GPU process, and the same at
+  a third of the resolution, so the pixels were not the cost. The cost was redrawing: every
+  polygon a `_draw()` makes (`draw_colored_polygon`, `draw_circle`, an antialiased line or
+  polyline, a StyleBoxFlat) is a vertex buffer the renderer creates again on each redraw, and
+  through WebGL (ANGLE, Direct3D) that is slow. The car (~50 shapes), the mini map (the whole
+  circuit), the speedometer, every boost pad (on screen or not) and the 18 speed lines were
+  redrawn every frame. Now nothing in a race rebuilds polygons per frame:
+  - `car_look.gd`: the body is drawn once (again only if `braking` changes), each wheel is its
+    own node turned by `rotation` (only its tread bars, plain rects, redraw), and the flame is
+    drawn once at full length and stretched with `scale`.
+  - `minimap.gd`: the map is drawn when the track, its size or the next gate changes; the car
+    arrow and the pulsing gate marker are child nodes moved, turned and scaled.
+  - `speedometer.gd`: the dial is drawn on a resize; the value arc is drawn once at full sweep
+    and a small shader (`ARC_SHADER`) hides the part past the speed; the glowing tip moves.
+  - `boost_pad.gd`: drawn once; the light runs through the chevrons by colouring their fills
+    (`self_modulate`).
+  - `car_fx.gd`: the speed lines are rects of one soft-sided texture, turned with
+    `draw_set_transform` (rects batch into one draw call and build no buffers).
+  The look is unchanged: the regenerated screenshots are pixel-identical apart from the random
+  sparks and speed lines. Under Godot's own ANGLE driver (`--rendering-driver opengl3_angle`,
+  which reproduces the browser's cost natively) a desktop race frame went 15.5 ms -> 5.8 ms; in
+  Edge 28 ms -> 6 ms (33 -> ~160 fps uncapped). Phones gain the same way.
+
+## 2026-11-25
+
+- **Reddit next steps on the results card: SHARE, COMMENT, JOIN, and LOG IN when logged out.**
+  *Why:* the user asked for a pass over Reddit's hackathon rules and guides "to see what we have
+  missed". The hackathon page asks for a results card with "a meaningful next step", naming "a
+  place to comment, or a subreddit subscription prompt", and gives bonus points for comments; the
+  logged-out guide says to offer log-in on the results screen. The user chose to let players add
+  their own words to a comment, and to add JOIN.
+  - **COMMENT** opens a sheet on the page (`reddit/public/game.html`, `src/client/game.ts`; HTML,
+    so a phone types into it natively) showing the exact line that will be posted
+    ("🏁 0:41.23 on fourwd Daily Circuit #12 · #5 of 30 · 🔥 3-day streak"), from whose account,
+    and an optional box for the player's own words. Nothing posts until they confirm. Following
+    Devvit's rules for acting as a user, just the time goes as a reply under the app's pinned
+    **times thread** comment (made on every new daily post), and words of their own make it a
+    top-level comment. It posts with `runAs: 'USER'`; until Reddit approves the app, it posts
+    user actions from the app account, so the server then adds "— u/name". One comment per player
+    per 30 s (`src/server/social.ts`).
+  - **JOIN r/<sub>** subscribes the player (`subscribeToCurrentSubreddit`) and is not offered
+    again (`joined` on the player record). **SHARE** opens Reddit's share sheet with the time and
+    place. Each is a separate tap that does only what its label says, never needed to play.
+  - **LOG IN TO RANK** (logged out) opens Reddit's log-in. The run just raced is kept on the
+    device and posted after the log-in reloads the page, so it counts.
+  - `devvit.json`: `permissions.reddit` gets `scope: "user"` and `asUser: [SUBMIT_COMMENT,
+    SUBSCRIBE_TO_SUBREDDIT]`. New routes `GET/POST /api/comment`, `POST /api/join`; `/api/init`
+    adds `joined` and `subreddit`.
+- **Direct launch:** a `_direct_launch` entrypoint (`game.html`), so Reddit's Daily Games,
+  Featured and Category lists open straight into the game instead of the post preview.
+- **A newcomer sees the two moves at the start.** *Why:* the hackathon guide asks for "contextual
+  hints rather than overwhelming wall-of-text instructions", and on Reddit a first race skips How
+  to Play. Until a player has finished two levels (`Game.is_newcomer()`, read from the save), a
+  small card under the car shows SPIN TURN and SIDEWAYS as pads (or keys) through the countdown
+  and 3 s after GO.
+- **Leaving mid-race pauses it.** Switching apps or tabs, or clicking outside the game, during a
+  race opens the pause card (`game.gd` `_notification`), so the self-driving car is not left to hit
+  walls. `Game.auto_pause`; the screenshot script turns it off.
+- **Checklist fix:** a private demo subreddit now needs `devvit-dev-bot` installed so Reddit's
+  admins can join (the rules name it); `docs/TODO.md` and `docs/DEVPOST.md` said
+  `dr-admin-approve`.
+- Tests: `touch_test.gd` +4 (the moves hint for newcomers only; leaving mid-race pauses, not with
+  `auto_pause` off), `leaderboard_test.gd` +7 (SHARE, COMMENT only opening the page's sheet, JOIN,
+  LOG IN, what a logged-out card offers); run it with `--fixed-fps 60` (the rank roll is timed). New
+  `reddit/src/server/social.test.ts` (6: the line, thread vs own words, attribution, cooldown,
+  JOIN remembered).
+- **Smoother on phones: ~6x fewer draw calls, a capped render resolution.** *Why:* the user: "the
+  frame is less on mobile". A portrait race drew ~1,640 draw calls a frame (measured with
+  `Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME`), ~1,390 of them the track's static
+  decoration: every antialiased `draw_circle` / `draw_line` is its own draw call (a polygon,
+  plus a line for the smooth edge), and one big custom-drawn node submits all its commands
+  every frame however little is on screen. The ground grid is now plain rects and the lamps,
+  tyre stacks, crowd, distant lights and gantry lamps are discs from one soft-edged texture
+  (`HudStyle.disc()` / `draw_disc()` / `draw_disc_line()`), which the renderer batches: ~1,640
+  -> ~275 draw calls, primitives 172k -> 51k, the look unchanged. The car's tread bars are rects
+  now (they batch with the tyres), and the pads redraw only when something on them changes. On
+  Reddit the page reports a device pixel ratio of at most 2 to the engine (`game.ts`
+  `MAX_PIXEL_RATIO`), so a 3x phone renders 2.25x fewer pixels; text and lines stay crisp.
+- **No lag between a press and the car.** *Why:* the user felt a delay after pressing the pads
+  on a phone. A press used to reach the car two frames late: the pads published in `_process`
+  after `InputState` had already merged that frame, and the car read the merge on the frame
+  after. Now the pads publish the moment a finger moves, and `InputState` merges again in
+  `_physics_process` (it runs ahead of the car), so the car steers on the very next physics
+  step. `touch_test` checks it.
+- **Bigger pads, higher up.** *Why:* the user: "make the buttons bigger", "position the pads a
+  bit higher up so it is easier to press". Pads radius 76 -> 86, arms 38 -> 46 px with bigger
+  chevrons, `REACH` 150, and they sit `BOTTOM_MARGIN` (64 px) above the bottom edge. On a
+  portrait phone the speedometer drops into the gap under them with the boost bar beneath it
+  (its BOOST caption goes; the pads' BOOST arms name it), and the split delta moves above the
+  pads.
+- **The car drives itself; the same controls on every device.** *Why:* the user found mobile
+  too hard with only two thumbs, and wanted "the experience ... the same on desktop and mobile
+  so the leaderboard is actually fair": remove brake, drift and reverse, offer a restart when
+  the car is stuck, keep a boost button on each side that "will give one boost for one
+  stretch", and make the car slower.
+  - **Auto-gas** (`car.gd`): full throttle from GO. No brake, no handbrake, no reverse (the
+    pedal code, `brake_force` and the handbrake grip / traction / lock went). Skids now come
+    only from sliding.
+  - **One boost a press**: W or Up, or the BOOST arm on top of either pad, fires one burst
+    (`boost_time` 1 s of `boost_accel` past the top speed) when the meter is full; the meter
+    burns down with it and refills over `boost_recharge` (5 s). Holding never fires a second
+    one. The pads' BOOST arms show it: gold = ready, bright while it burns, filling while it
+    recharges (`InputState.boost_charge` / `boost_active`).
+  - **The keyboard mirrors the pads**: A / D front, Left / Right rear, W / Up boost (one per
+    side, like the pads), Esc pause. S, Space, Shift and C do nothing any more. Each pad lost
+    its down arm; its top arm is BOOST. Legends, pad icons, How to Play (a new "AUTO GAS - JUST
+    STEER" line) and the Reddit loader all follow.
+  - **Stuck -> RESTART**: crawling under 30 px/s for 3 s (`game.gd` `STUCK_SPEED` /
+    `STUCK_TIME`) brings up a gold RESTART button under the car (R on a keyboard); it goes again
+    once the car moves.
+  - **15% slower**: every level's `max_speed` / `accel_force` and `boost_accel` x0.85, `drag` /
+    0.85, so the cruise drops (Level 1: 268 -> 227 px/s) and still takes as long to reach.
+  - **Medals re-set** from a bot that only steers (the rear counter-steering in tight bends):
+    34.4 / 33.2 / 34.4 / 41.9 / 43.5 / 45.9 / 48.1 s with no wall hit on any level, no brakes
+    needed. **Reddit boards start fresh** (`BOARD_TAG` `grip` -> `auto`). Local records in
+    `save.json` stay.
+- **The thumb pads are fixed buttons, not joysticks.** *Why:* the user: the pads "still work as
+  joysticks", they wanted buttons that "stay at a place" and are pressed. The day before, a pad
+  still re-centred under the thumb and read how far it had moved; now both D-pads sit still in
+  the bottom corners and a finger presses the arm it is on, read from the pad's own centre
+  (`touch_controls.gd` `pressed_at()`): on an arm = that arm, between two arms = both (up-left =
+  gas with the wheels left), on the hub = nothing, and sliding round the pad changes the arms
+  like a real D-pad. A touch takes the nearest pad within `REACH` (130 px) and keeps it until it
+  lifts. Up and the side arms each own 65 deg, down only 55 deg, so a press on a side arm never
+  drifts the car. Boost = up on both pads (no "far up" any more). The pads lost the thumb dot;
+  the FRONT / REAR chips stay up while held.
+- **Bigger pads, smaller race HUD on touch.** *Why:* the user: "make the buttons a bit bigger
+  and the rest of the UI elements smaller", the panels hid too much of the track. The pads grew
+  from radius 62 to 76 (arms 38 px). On a touchscreen `hud.gd` draws every readout at
+  `TOUCH_SCALE` (0.8): `_layout()` sets `_s` and `_box()` / `_span()` / `_font()` scale by it, so
+  the top bar, best / wall-hit cards, mini map, speedometer and boost bar all shrink together
+  (the keyboard layouts keep full size). The mute button in the corner shrinks with them
+  (`MuteButton.size_scale`, reset to 1 when the race scene leaves) so it still fits the bar.
+
+## 2026-11-24
+
+- **The thumb pads read like D-pads.** *Why:* the user found steering on the analog pads hard on
+  a phone, tried a mockup of two layouts and picked D-pads with forgiving zones ("implement
+  it"). Same gestures as before, now digital like the keyboard (`touch_controls.gd`): past a
+  small zone round where the thumb landed, sideways is full lock (`STEER_AT`, ~17 px, like A / D)
+  and up is full throttle (`UP_AT`, ~15 px, like W), each on its own axis, so a thumb up and to
+  the side gets gas and steering together with no corner to aim for. Down (drift, both = brake)
+  still needs a longer pull and boost a push most of the way up, so neither happens by
+  accident. The analog curve (`STEER_CURVE`) is gone. Each pad is drawn as a D-pad: four arms
+  round a hub, the pressed ones lit in the pad's colour (gold on a boost, red on the brakes,
+  orange on a drift) and a faint dot under the thumb. The pad icons (How to Play, the legend,
+  the Reddit loader) became small D-pads with the arm to press lit.
+- **The car's tyres roll.** *Why:* the user: "the wheels are still not spinning in the
+  gameplay" (the first pass had only done the post splash's demo car). `car_look.gd` draws tread
+  bars that run toward the nose with the distance driven (`roll`, fed by `car.gd`), at an
+  eighth of true speed so they read as rolling rather than flicker.
+- **The engine note climbs in one go.** *Why:* the user: the revving was "like a manual car where
+  the speed drops and the sound changes", and they wanted "one continuous acceleration instead
+  of changing gears". The pitch followed the speed exactly, so every corner's scrub (since the
+  steering fix) or steering wobble dipped it. `engine_audio.gd` now drives pitch and volume from
+  a rev that follows the speed up quickly but, with the throttle held, sinks only slowly (off
+  the throttle a little faster). Full rev is at the cruising speed instead of the boost cap, so
+  the note uses its whole range (it topped out at 1.29x before, 1.8x now); a boost pushes it a
+  little past.
+- **A new post splash, with a racer lapping today's circuit.** *Why:* the user: "can we make this
+  better this is the post thumbnail, can we also have some animation playing here?", then "can
+  you make the wheels spin". The 512 px post now leads with one hero card: a dark night-circuit
+  "screen" with today's track drawn as the race looks (asphalt between white limit lines, a
+  faint glow, gold lane dashes, the gold start line) and a small open-wheel racer lapping it
+  (`splash.ts lapCar`): quicker on the straights, easing off for the bends, headlights ahead
+  and a red tail-light streak behind. The steering demo sits on the same screen as the new
+  racer (front tyres ringed red, rear gold, like the thumb pads), its tyres rolling (tread bars
+  running toward the nose) while they steer, with OPPOSITE / PIVOT and SAME WAY / CRAB under
+  it. The circuit's name and facts sit under the screen; Drive and Leaderboard share a row. In
+  a taller view the column centres instead of the screen growing. Under reduced motion the
+  racer parks on the start line and the demo holds the pivot.
+
 ## 2026-11-23
 
 - **Polish pass: small, smooth animations and sounds.** *Why:* the user asked for a more

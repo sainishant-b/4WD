@@ -11,6 +11,8 @@
 // Avatars: some pretend players get a drawn stand-in served from this host
 // (/local-avatar/<name>.svg), so the game's avatar path runs under the strict
 // policy; the others show the game's initial badge.
+//
+// COMMENT and JOIN (social.ts) print what they would do instead of posting.
 
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -20,6 +22,7 @@ import { type AvatarLookup, avatarsFor, withAvatars } from '../src/server/avatar
 import { LEVEL_IDS, dayOf, getInit, getLeaderboard, levelOfDay, submitRun } from '../src/server/daily.ts';
 import { type Flair, type FlairSink, refreshStreakFlair, setStreakFlair } from '../src/server/flair.ts';
 import { MemoryStore } from '../src/server/memory-store.ts';
+import { commentBody, markJoined, scoreLine, takeCommentSlot } from '../src/server/social.ts';
 
 const publicDir = fileURLToPath(new URL('../public', import.meta.url));
 const port = Number(process.env.PORT ?? 5180);
@@ -122,7 +125,32 @@ async function api(
   if (path === '/api/init' && request.method === 'GET') {
     const init = await getInit(store, day, username, now);
     const avatars = username ? await avatarsFor(store, localAvatar, [username], isLocalAvatar) : {};
-    return { ...init, avatar: username ? (avatars[username] ?? null) : null };
+    return { ...init, avatar: username ? (avatars[username] ?? null) : null, subreddit: 'fourwd_local' };
+  }
+  if (path === '/api/comment') {
+    if (!username) return request.method === 'GET'
+      ? { username: null, line: null, error: 'Log in to Reddit to comment.' }
+      : { posted: false, error: 'Log in to Reddit to comment.' };
+    const init = await getInit(store, day, username, now);
+    const line = init.me ? scoreLine(day, init.me, init.players, init.streak) : null;
+    if (request.method === 'GET') {
+      return line ? { username, line } : { username, line: null, error: 'Finish a lap on this circuit first.' };
+    }
+    if (!line) return { posted: false, error: 'Finish a lap on this circuit first.' };
+    if (!(await takeCommentSlot(store, username, now))) {
+      return { posted: false, error: 'You just commented. Try again in a moment.' };
+    }
+    const body = (await readBody(request)) as { words?: unknown };
+    const { text, standalone } = commentBody(body.words, line);
+    console.log(`comment by u/${username} ${standalone ? 'on the post' : 'in the times thread'}:
+${text}`);
+    return { posted: true };
+  }
+  if (path === '/api/join' && request.method === 'POST') {
+    if (!username) return { joined: false, error: 'Log in to Reddit to join.' };
+    await markJoined(store, username);
+    console.log(`u/${username} joined r/fourwd_local`);
+    return { joined: true };
   }
   if (path === '/api/leaderboard' && request.method === 'GET') {
     const board = await getLeaderboard(

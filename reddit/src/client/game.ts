@@ -1,5 +1,9 @@
 // Expanded game view: boots the Godot web export and gives it a small bridge
-// (`window.FWS`) to the Devvit server.
+// (`window.FWS`) to the Devvit server and to Reddit's own prompts (log in,
+// share, and the COMMENT sheet, which is HTML so phones type into it natively).
+//
+// A run finished while logged out is kept on the device (PENDING_RUN_KEY):
+// logging in reloads the page, and the run is posted then, so it counts.
 //
 // This replaces the inline <script> of Godot's default HTML shell, which
 // Reddit's web view CSP would block. `Engine` comes from index.js and
@@ -7,7 +11,8 @@
 // this module. The engine files themselves come gzipped and cached through
 // engine-files.ts.
 
-import type { InitResponse } from '../shared/api.ts';
+import { showLoginPrompt, showShareSheet } from '@devvit/web/client';
+import type { CommentPreview, CommentResponse, InitResponse } from '../shared/api.ts';
 import { avatarPng } from './avatar-image.ts';
 import { serveEngineFiles } from './engine-files.ts';
 
@@ -42,6 +47,16 @@ type Bridge = {
    * square PNG in base64, or "" when it cannot be shown. See avatar-image.ts.
    */
   avatar(url: string, done: (png: string) => void): void;
+  /** Reddit's log-in / sign-up prompt, for a logged-out player (the page reloads after it). */
+  login(): void;
+  /** Reddit's share sheet for this post with `text`; `done` gets "shared", or "" if it failed. */
+  share(title: string, text: string, done: (result: string) => void): void;
+  /**
+   * The COMMENT sheet over the game: what will be posted, from whose account,
+   * and room for the player's own words. `done` gets "posted", "cancelled" or
+   * "failed". Nothing is posted unless the player confirms it there.
+   */
+  comment(done: (result: string) => void): void;
 };
 
 declare global {
@@ -109,46 +124,174 @@ try {
   // Storage can be unavailable in a locked-down web view; start normally.
 }
 
+/** The viewer as /api/init describes them; null until it arrives (or if it failed). */
+let viewer: InitResponse | null = null;
+
+// A run finished while logged out, kept for after the log-in reload.
+const PENDING_RUN_KEY = 'fws-pending-run';
+type PendingRun = { day: number; body: string };
+
+function keepPendingRun(body: string): void {
+  if (!viewer || viewer.username) return;
+  try {
+    localStorage.setItem(PENDING_RUN_KEY, JSON.stringify({ day: viewer.day, body } satisfies PendingRun));
+  } catch {
+    // No storage here: the run just is not kept.
+  }
+}
+
+/** The kept run for this post's `day` (removed as it is taken), or null. */
+function takePendingRun(day: number): string | null {
+  try {
+    const raw = localStorage.getItem(PENDING_RUN_KEY);
+    if (!raw) return null;
+    const run = JSON.parse(raw) as Partial<PendingRun>;
+    if (run.day !== day || typeof run.body !== 'string') return null;   // another post's run
+    localStorage.removeItem(PENDING_RUN_KEY);
+    return run.body;
+  } catch {
+    return null;
+  }
+}
+
+// --- The COMMENT sheet ------------------------------------------------------
+const sheet = el('comment');
+const sheetForm = el('comment-form') as HTMLFormElement;
+const sheetWho = el('comment-who');
+const sheetWords = el('comment-words') as HTMLTextAreaElement;
+const sheetLine = el('comment-line');
+const sheetNote = el('comment-note');
+const sheetPost = el('comment-post') as HTMLButtonElement;
+const NOTE_THREAD = "Just your time goes as a reply in today's times thread.";
+const NOTE_OWN = 'With your words it goes on the post as your own comment.';
+let commentDone: ((result: string) => void) | null = null;
+
+function closeComment(result: string): void {
+  sheet.hidden = true;
+  const done = commentDone;
+  commentDone = null;
+  el('canvas').focus();
+  done?.(result);
+}
+
+async function openComment(done: (result: string) => void): Promise<void> {
+  if (commentDone) {
+    done('cancelled');   // already open
+    return;
+  }
+  commentDone = done;
+  sheetWords.value = '';
+  sheetWho.textContent = 'From your Reddit account';
+  sheetLine.textContent = '...';
+  sheetNote.textContent = NOTE_THREAD;
+  sheetPost.textContent = 'Post comment';
+  sheetPost.disabled = true;
+  sheet.hidden = false;
+  const text = await requestText('GET', '/api/comment', '');
+  if (!commentDone) return;   // cancelled meanwhile
+  const preview = text ? (JSON.parse(text) as CommentPreview) : null;
+  if (!preview?.line) {
+    sheetLine.textContent = preview?.error ?? "Couldn't reach Reddit.";
+    return;
+  }
+  sheetWho.textContent = `Posts from your account, u/${preview.username}`;
+  sheetLine.textContent = preview.line;
+  sheetPost.disabled = false;
+}
+
+sheetWords.addEventListener('input', () => {
+  sheetNote.textContent = sheetWords.value.trim() ? NOTE_OWN : NOTE_THREAD;
+});
+sheetForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  sheetPost.disabled = true;
+  sheetPost.textContent = 'Posting...';
+  void requestText('POST', '/api/comment', JSON.stringify({ words: sheetWords.value })).then((text) => {
+    const result = text ? (JSON.parse(text) as CommentResponse) : null;
+    if (result?.posted) {
+      closeComment('posted');
+      return;
+    }
+    sheetNote.textContent = result?.error ?? "Couldn't reach Reddit.";
+    sheetPost.textContent = 'Try again';
+    sheetPost.disabled = false;
+  });
+});
+el('comment-cancel').addEventListener('click', () => closeComment('cancelled'));
+sheet.addEventListener('click', (event) => {
+  if (event.target === sheet) closeComment('cancelled');   // the dimmed backdrop
+});
+// Keys typed here are the player's words, not the game's controls.
+for (const type of ['keydown', 'keyup', 'keypress'] as const) {
+  sheet.addEventListener(type, (event) => {
+    event.stopPropagation();
+    if (type === 'keydown' && (event as KeyboardEvent).key === 'Escape') closeComment('cancelled');
+  });
+}
+
 window.FWS = {
   init: '',
   screen: startScreen,
   request(method, path, body, done) {
+    if (method === 'POST' && path === '/api/run') keepPendingRun(body);
     void requestText(method, path, body).then(done);
   },
   avatar(url, done) {
     void avatarPng(url).then(done);
   },
+  login() {
+    if (!viewer?.username) showLoginPrompt();
+  },
+  share(title, text, done) {
+    showShareSheet({ title, text }).then(
+      () => done('shared'),
+      (error: unknown) => {
+        console.error('share failed', error);
+        done('');
+      },
+    );
+  },
+  comment(done) {
+    void openComment(done);
+  },
 };
 
 // Fetch the daily data while the engine downloads, so the game has it on boot.
-void requestText('GET', '/api/init', '').then((text) => {
-  window.FWS.init = text;
-  if (text) {
-    const init = JSON.parse(text) as InitResponse;
-    loaderText.textContent = `Loading Daily Circuit #${init.day}`;
+// A run kept from before a log-in is posted first, so the boards include it.
+async function loadInit(): Promise<void> {
+  let text = await requestText('GET', '/api/init', '');
+  let init = text ? (JSON.parse(text) as InitResponse) : null;
+  const pending = init?.username ? takePendingRun(init.day) : null;
+  if (pending) {
+    await requestText('POST', '/api/run', pending);
+    const after = await requestText('GET', '/api/init', '');
+    if (after) {
+      text = after;
+      init = JSON.parse(after) as InitResponse;
+    }
   }
-});
+  viewer = init;
+  window.FWS.init = text;
+  if (init) loaderText.textContent = `Loading Daily Circuit #${init.day}`;
+}
+void loadInit();
 
 // The wait is the tutorial: the controls as the same key caps / thumb pads the
 // game's own legend shows (ui/hud_style.gd KEYBOARD_LEGEND / TOUCH_LEGEND).
-// A cap is a key ("W", "SHIFT", "<", ">") or, on touch, a pad drawn like the
-// real one: "F" (front, red) or "R" (rear, gold), then which way its knob goes
-// ("<>", "^", "v"). Between two pads "/" means either one, "+" both at once.
+// A cap is a key ("A", "W", "<", ">", "^") or, on touch, a pad drawn like the
+// real one: "F" (front, red) or "R" (rear, gold), then which arm to press
+// ("<>", "^" = its BOOST arm). Between two caps "/" means either one. The car
+// drives itself, so both lists are steering, boost and pause, key for arm.
 const KEYBOARD_LEGEND: [string[], string][] = [
-  [['W', 'S'], 'Drive'],
   [['A', 'D'], 'Front'],
   [['<', '>'], 'Rear'],
-  [['SHIFT'], 'Boost'],
-  [['SPACE'], 'Drift'],
+  [['W', '/', '^'], 'Boost'],
   [['ESC'], 'Pause'],
 ];
 const TOUCH_LEGEND: [string[], string][] = [
   [['F<>'], 'Front'],
   [['R<>'], 'Rear'],
-  [['F^', '/', 'R^'], 'Drive'],
-  [['F^', '+', 'R^'], 'Boost'],
-  [['Fv', '/', 'Rv'], 'Drift'],
-  [['Fv', '+', 'Rv'], 'Brake'],
+  [['F^', '/', 'R^'], 'Boost'],
 ];
 const ARROWS: Record<string, string[]> = {
   '<': ['8,2 3,6 8,10'],
@@ -156,22 +299,15 @@ const ARROWS: Record<string, string[]> = {
   '^': ['2,8 6,3 10,8'],
   v: ['2,4 6,9 10,4'],
 };
-// A 32 px pad as HudStyle.pad_icon draws it: the knob (x, y, radius) pushed the
-// way to slide with a white chevron behind it, or centred between two for '<>'.
-const PAD_KNOB: Record<string, [number, number, number]> = {
-  '^': [16, 11, 6],
-  v: [16, 21, 6],
-  '<': [11, 16, 6],
-  '>': [21, 16, 6],
-  '<>': [16, 16, 4.8],
+// A 32 px pad as HudStyle.pad_icon draws it: a ring in the pad's colour round
+// its three arms (steer left / right, BOOST on top), the one(s) to press lit
+// ('<>' both side arms; the BOOST arm lights gold).
+const PAD_ARMS: Record<string, [number, number]> = {
+  '^': [16, 8],
+  '<': [8, 16],
+  '>': [24, 16],
 };
-const PAD_CHEVRONS: Record<string, string[]> = {
-  '^': ['13,23 16,20 19,23'],
-  v: ['13,9 16,12 19,9'],
-  '<': ['23,13 20,16 23,19'],
-  '>': ['9,13 12,16 9,19'],
-  '<>': ['8.5,13 5.5,16 8.5,19', '23.5,13 26.5,16 23.5,19'],
-};
+const PAD_LIT: Record<string, string[]> = { '^': ['^'], '<': ['<'], '>': ['>'], '<>': ['<', '>'] };
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function svgShape(tag: string, attrs: Record<string, string | number>): SVGElement {
@@ -192,15 +328,22 @@ function padIcon(way: string): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('viewBox', '0 0 32 34');
   svg.setAttribute('aria-hidden', 'true');
-  const [x, y, r] = PAD_KNOB[way] ?? [16, 16, 4.8];
+  const lit = PAD_LIT[way] ?? [];
   svg.append(
     svgShape('circle', { cx: 16, cy: 18, r: 16, class: 'ink' }),
     svgShape('circle', { cx: 16, cy: 16, r: 16, class: 'ink' }),
     svgShape('circle', { cx: 16, cy: 16, r: 14, class: 'well' }),
     svgShape('circle', { cx: 16, cy: 16, r: 12.5, class: 'ring' }),
-    ...(PAD_CHEVRONS[way] ?? []).map((points) => svgShape('polyline', { points, class: 'chev' })),
-    svgShape('circle', { cx: x, cy: y, r: r + 1.5, class: 'ink' }),
-    svgShape('circle', { cx: x, cy: y, r, class: 'knob' }),
+    ...Object.entries(PAD_ARMS).map(([arm, [x, y]]) =>
+      svgShape('rect', {
+        x: x - 3.8,
+        y: y - 3.8,
+        width: 7.6,
+        height: 7.6,
+        rx: 2,
+        class: lit.includes(arm) ? (arm === '^' ? 'knob boost' : 'knob') : 'arm',
+      }),
+    ),
   );
   return svg;
 }
@@ -242,6 +385,34 @@ function fail(error: unknown): void {
   loaderText.textContent =
     error instanceof Error ? error.message : 'The game could not start on this device.';
 }
+
+/**
+ * Godot renders at the screen's device pixel ratio, and phones report 2.6 to
+ * 3.5. Past 2 the extra pixels cost a lot of frame time for little visible
+ * sharpness (the user, 2026-11-25: a low frame rate on mobile), so the page
+ * reports at most MAX_PIXEL_RATIO to the engine. Text and lines stay crisp at 2.
+ */
+const MAX_PIXEL_RATIO = 2;
+
+function capPixelRatio(max: number): void {
+  const own = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+  const inherited = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(window) as object, 'devicePixelRatio');
+  const real = own ?? inherited;
+  const read = (): number => {
+    const value: unknown = real?.get ? real.get.call(window) : real?.value;
+    return typeof value === 'number' && value > 0 ? value : 1;
+  };
+  try {
+    Object.defineProperty(window, 'devicePixelRatio', {
+      configurable: true,
+      get: () => Math.min(max, read()),
+    });
+  } catch {
+    // Not redefinable here: the engine renders at the full ratio.
+  }
+}
+
+capPixelRatio(MAX_PIXEL_RATIO);
 
 const missing = Engine.getMissingFeatures({ threads: false });
 if (missing.length > 0) {

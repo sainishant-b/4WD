@@ -3,14 +3,22 @@ extends Area2D
 ## chevrons with a wave of light running through them in the direction of
 ## travel, glowing on the night asphalt. Driving over it calls the car's
 ## `hit_boost_pad(forward)`. The node is turned so local +x points along the road.
+##
+## Drawn once (2026-11-26, the user: a low frame rate on desktop; every pad
+## used to rebuild its plate and chevrons each frame, on screen or not). The
+## light runs through the chevrons by colouring their white fills
+## (`self_modulate`), and their INK outlines are one node on top.
 
 const LENGTH := 92.0
+const CHEVRON_DEPTH := 15.0
+const CHEVRON_THICK := 9.0
 
 var width := 64.0
 var _t := 0.0
 var _glow: Sprite2D
 var _plate: StyleBoxFlat
 var _rim: StyleBoxFlat
+var _fills: Array[Node2D] = []   # the three chevrons' fills, back to front
 
 
 ## Sizes the pad for a road `road_width` px wide (it covers about 60% of it,
@@ -46,13 +54,32 @@ func setup(road_width: float) -> void:
 	_rim.border_color = Palette.GOLD_DEEP
 	_rim.anti_aliasing = true
 
+	for i in 3:
+		var fill := Node2D.new()
+		fill.draw.connect(func() -> void: fill.draw_colored_polygon(_chevron(i), Color.WHITE))
+		add_child(fill)
+		_fills.append(fill)
+	var outlines := Node2D.new()   # chevrons never overlap, so all fills then all outlines
+	outlines.draw.connect(func() -> void:
+		for i in 3:
+			var pts := _chevron(i)
+			pts.append(pts[0])
+			outlines.draw_polyline(pts, Palette.INK, 1.5, true))
+	add_child(outlines)
+	_process(0.0)
+	queue_redraw()
+
 	body_entered.connect(_on_body_entered)
 
 
 func _process(delta: float) -> void:
+	if _glow == null:
+		return
 	_t += delta
 	_glow.modulate.a = 0.24 + 0.1 * sin(_t * 6.0)
-	queue_redraw()
+	for i in _fills.size():
+		var lit := 0.5 + 0.5 * sin(_t * 9.0 - i * 1.7)
+		_fills[i].self_modulate = Palette.GOLD_DEEP.lerp(Palette.GOLD_BRIGHT, lit)
 
 
 func _draw() -> void:
@@ -61,23 +88,16 @@ func _draw() -> void:
 	var rect := Rect2(-LENGTH * 0.5, -width * 0.5, LENGTH, width)
 	draw_style_box(_plate, rect)
 	draw_style_box(_rim, rect.grow(-5.0))
+
+
+## Chevron `i` (0 = the back one), pointing +x.
+func _chevron(i: int) -> PackedVector2Array:
+	var x := -LENGTH * 0.5 + 13.0 + i * 25.0
 	var half := width * 0.5 - 10.0
-	for i in 3:
-		var lit := 0.5 + 0.5 * sin(_t * 9.0 - i * 1.7)
-		_chevron(-LENGTH * 0.5 + 13.0 + i * 25.0, half, Palette.GOLD_DEEP.lerp(Palette.GOLD_BRIGHT, lit))
-
-
-## One chevron pointing +x, its back edge at `x`.
-func _chevron(x: float, half: float, color: Color) -> void:
-	const DEPTH := 15.0
-	const THICK := 9.0
-	var pts := PackedVector2Array([
-		Vector2(x, -half), Vector2(x + THICK, -half), Vector2(x + THICK + DEPTH, 0),
-		Vector2(x + THICK, half), Vector2(x, half), Vector2(x + DEPTH, 0),
+	return PackedVector2Array([
+		Vector2(x, -half), Vector2(x + CHEVRON_THICK, -half), Vector2(x + CHEVRON_THICK + CHEVRON_DEPTH, 0),
+		Vector2(x + CHEVRON_THICK, half), Vector2(x, half), Vector2(x + CHEVRON_DEPTH, 0),
 	])
-	draw_colored_polygon(pts, color)
-	pts.append(pts[0])
-	draw_polyline(pts, Palette.INK, 1.5, true)
 
 
 func _on_body_entered(body: Node) -> void:

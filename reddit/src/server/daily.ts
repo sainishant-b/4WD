@@ -55,7 +55,7 @@ const MAX_ROWS = 50;
 const MIN_TIME_MS = 5_000;
 const MAX_TIME_MS = 30 * 60_000;
 /** Day boards and streaks are dropped after this long without activity. */
-const RETENTION_SECONDS = 90 * 24 * 60 * 60;
+export const RETENTION_SECONDS = 90 * 24 * 60 * 60;
 
 export function dayOf(nowMs: number): number {
   return Math.floor((nowMs - FIRST_DAY_UTC) / DAY_MS) + 1;
@@ -120,9 +120,11 @@ export function dayFromPostData(postData: unknown, nowMs: number): number {
 // 9), then `wide` from 2026-11-22 (roads 30% wider, cars 20% slower, boost
 // pads; ids 10-16 became 17-23), then `grip` from 2026-11-23 (the steering fix:
 // a turn no longer adds speed, so every lap got slower; the tracks and ids
-// stayed, so the level boards take the tag too). A changed track still gets a
-// new id; change the tag when the car's speed changes for everyone.
-const BOARD_TAG = 'grip';
+// stayed, so the level boards take the tag too), then `auto` from 2026-11-25
+// (the car drives itself and is 15% slower; no brake, drift or reverse, one
+// boost a press). A changed track still gets a new id; change the tag when the
+// car's speed changes for everyone.
+const BOARD_TAG = 'auto';
 const dayKey = (day: number) => `${BOARD_TAG}:board:${day}`;
 /** Best time ever on one level. */
 const levelKey = (levelId: number) => `${BOARD_TAG}:level:${levelId}`;
@@ -178,7 +180,14 @@ async function mapsDoneOf(store: Store, username: string | null): Promise<number
   return (await levelBests(store, username)).filter((best) => best !== undefined).length;
 }
 
-export type PlayerRecord = { streak: number; best: number; lastDay: number; flairOn: boolean };
+export type PlayerRecord = {
+  streak: number;
+  best: number;
+  lastDay: number;
+  flairOn: boolean;
+  /** Tapped JOIN on a results card (social.ts); the card stops offering it. */
+  joined: boolean;
+};
 
 export async function readPlayer(store: Store, username: string): Promise<PlayerRecord> {
   const raw = await store.hGetAll(playerKey(username));
@@ -187,11 +196,16 @@ export async function readPlayer(store: Store, username: string): Promise<Player
     best: Number(raw.best ?? 0) || 0,
     lastDay: Number(raw.lastDay ?? 0) || 0,
     flairOn: raw.flair === '1',
+    joined: raw.joined === '1',
   };
 }
 
 async function flairOnFor(store: Store, username: string | null): Promise<boolean> {
   return username ? (await readPlayer(store, username)).flairOn : false;
+}
+
+async function joinedFor(store: Store, username: string | null): Promise<boolean> {
+  return username ? (await readPlayer(store, username)).joined : false;
 }
 
 /** A streak is alive if its latest finish was today or yesterday. */
@@ -211,11 +225,12 @@ export async function getInit(
   nowMs: number,
 ): Promise<InitResponse> {
   const today = dayOf(nowMs);
-  const [board, streak, mapsDone, flairOn] = await Promise.all([
+  const [board, streak, mapsDone, flairOn, joined] = await Promise.all([
     readDayBoard(store, day, username),
     streakOf(store, username, today),
     mapsDoneOf(store, username),
     flairOnFor(store, username),
+    joinedFor(store, username),
   ]);
   return {
     day,
@@ -233,6 +248,8 @@ export async function getInit(
     mapsDone,
     nextCircuitInMs: msUntilNextDay(nowMs),
     flairOn,
+    joined,
+    subreddit: '',   // filled in by the caller (the subreddit comes from Devvit's context)
   };
 }
 

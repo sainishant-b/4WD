@@ -2,7 +2,7 @@ extends SceneTree
 # Headless check of the Reddit leaderboard path, with a stand-in for the Devvit
 # server: what the game asks for, how it reads the answers, and what the
 # Leaderboard screen then shows. Also the mute setting. Run:
-#   godot --headless --path . -s tests/leaderboard_test.gd
+#   godot --headless --fixed-fps 60 --path . -s tests/leaderboard_test.gd   (the rank roll is timed)
 #
 # The real page bridge (JavaScriptBridge) only exists in a browser, so this
 # covers everything up to `Reddit.request()`; reddit/src/server/daily.test.ts
@@ -16,6 +16,7 @@ var _calls: Array = []      # [method, path, body] of every request the game mad
 var _logged_in := true
 var _flair_refuse := false
 var _avatar_asks: Array = []   # every URL the game asked the page to load
+var _page_calls: Array = []    # [name, args] of every prompt the game asked the page for
 const SNOO := "https://i.redd.it/snoovatar/avatars/apex.png"
 
 
@@ -46,6 +47,8 @@ func _server(method: String, path: String, body: Dictionary, done: Callable) -> 
 			"players": 41, "streak": {"current": 4, "best": 6} if _logged_in else {"current": 0, "best": 0},
 			"nextCircuitInMs": 5 * 3_600_000 + 30_000,
 		})
+	elif method == "POST" and path == "/api/join":
+		done.call({"joined": true})
 	elif method == "POST" and path == "/api/flair":
 		if _flair_refuse:
 			done.call({"on": false, "text": null, "error": "Couldn't change your flair in this subreddit."})
@@ -77,6 +80,17 @@ func _server(method: String, path: String, body: Dictionary, done: Callable) -> 
 		})
 	else:
 		done.call(null)
+
+
+## Answers like the page's prompts (reddit/src/client/game.ts FWS.login /
+## share / comment): the player shares, and confirms the comment sheet.
+func _page(name: String, args: Array, done: Callable) -> void:
+	_page_calls.append([name, args])
+	match name:
+		"share":
+			done.call("shared")
+		"comment":
+			done.call("posted")
 
 
 ## Answers like the page's FWS.avatar (reddit/src/client/avatar-image.ts): a
@@ -116,14 +130,15 @@ func _run() -> void:
 	print("inside a Reddit post")
 	reddit.transport = _server
 	reddit.avatar_transport = _page_avatar
-	reddit.apply_init({"username": "local_driver", "day": 2, "levelId": game.level_id(1)})
+	reddit.page_transport = _page
+	reddit.apply_init({"username": "local_driver", "day": 2, "levelId": game.level_id(1), "subreddit": "fourwd_test"})
 	_check("the link reads as available", reddit.is_available() and board.configured() and board.has_overall())
 	_check("it knows the player and today's level",
 		reddit.username == "local_driver" and reddit.daily_level_id == game.level_id(1))
 	var last: int = game.level_count() - 1
-	reddit.apply_init({"username": "local_driver", "day": 5, "levelId": game.level_id(last)})
+	reddit.apply_init({"username": "local_driver", "day": 5, "levelId": game.level_id(last), "subreddit": "fourwd_test"})
 	_check("the day's featured level is playable even while locked", game.is_unlocked(last))
-	reddit.apply_init({"username": "local_driver", "day": 2, "levelId": game.level_id(1)})
+	reddit.apply_init({"username": "local_driver", "day": 2, "levelId": game.level_id(1), "subreddit": "fourwd_test"})
 
 	var loaded: Array = []
 	board.scores_loaded.connect(func(level: int, rows: Array) -> void: loaded.append([level, rows]))
@@ -241,11 +256,35 @@ func _run() -> void:
 	_check("if Reddit refuses, it stays off and says so", not reddit.flair_on
 		and hud._flair_btn.text.begins_with("FLAIR UNAVAILABLE"), hud._flair_btn.text)
 	_flair_refuse = false
+	_check("the player's own next steps: SHARE, COMMENT and JOIN r/<sub>", hud._social_row.visible
+		and hud._share_btn.visible and hud._comment_btn.visible and hud._join_btn.visible
+		and hud._join_btn.text == "JOIN r/fourwd_test", hud._join_btn.text)
+	hud._share_btn.pressed.emit()
+	await _frames(2)
+	_check("SHARE opens Reddit's share sheet with the time and the place", _page_calls.size() == 1
+		and _page_calls[-1][0] == "share" and String(_page_calls[-1][1][1]).contains("1:01.50")
+		and String(_page_calls[-1][1][1]).contains("#3 of 41 today"), str(_page_calls))
+	hud._comment_btn.pressed.emit()
+	await _frames(2)
+	_check("COMMENT only opens the page's sheet (the player confirms there)",
+		_page_calls[-1][0] == "comment" and not _calls.any(func(c: Array) -> bool: return c[1] == "/api/comment"))
+	_check("... and once posted it says so and is not offered again",
+		hud._comment_btn.text == "COMMENTED" and hud._comment_btn.disabled, hud._comment_btn.text)
+	hud._join_btn.pressed.emit()
+	await _frames(2)
+	_check("JOIN asks the server, then says JOINED", _calls[-1][1] == "/api/join" and reddit.joined
+		and hud._join_btn.text == "JOINED" and hud._join_btn.disabled, hud._join_btn.text)
+	reddit.username = ""
 	hud.show_daily_result({"accepted": false, "next_ms": 1000, "at_msec": Time.get_ticks_msec()})
 	await _frames(2)
-	_check("logged out, it asks the player to log in", hud._daily_rank.text == "LOG IN TO RANK"
-		and hud._daily_rank.visible and not hud._rank_plate.visible
-		and hud._daily_chips.get_child_count() == 0 and not hud._flair_btn.visible, hud._daily_rank.text)
+	_check("logged out, it offers Reddit's log-in instead of a place", hud._login_btn.visible
+		and not hud._daily_rank.visible and not hud._rank_plate.visible
+		and hud._daily_chips.get_child_count() == 0 and not hud._flair_btn.visible)
+	_check("... SHARE still works, COMMENT and JOIN need an account", hud._share_btn.visible
+		and not hud._comment_btn.visible and not hud._join_btn.visible)
+	hud._login_btn.pressed.emit()
+	_check("LOG IN asks the page for Reddit's prompt", _page_calls[-1][0] == "login", str(_page_calls[-1]))
+	reddit.username = "local_driver"
 	hud.show_daily_result({})
 	_check("no answer from Reddit is said plainly", hud._daily_rank.text == "COULDN'T REACH REDDIT")
 	hud.ui_action.emit("leaderboard")
@@ -321,6 +360,7 @@ func _run() -> void:
 
 	reddit.transport = Callable()
 	reddit.avatar_transport = Callable()
+	reddit.page_transport = Callable()
 	reddit.daily_level_id = -1
 	root.size = Vector2i(1280, 720)
 	change_scene_to_file("res://scenes/LevelSelect.tscn")

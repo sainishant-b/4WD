@@ -30,6 +30,12 @@
   --danger-light: #ffd0d0;
   --text: #ffffff;
   --text-muted: #d6defc;
+  --ink-muted: #575a74;
+  --shadow: rgba(10, 20, 63, 0.45);
+  --scrim: rgba(8, 14, 48, 0.72);
+  /* A raised thing: ink ring, hard ink lip, soft shadow (as on the splash). */
+  --raised: 0 0 0 3px var(--ink), 0 5px 0 3px var(--ink), 0 12px 20px 3px var(--shadow);
+  --pressed: 0 0 0 3px var(--ink), 0 1px 0 3px var(--ink);
 }
 
 html,
@@ -227,7 +233,7 @@ body {
   fill: currentColor;
 }
 
-/* A thumb pad drawn like the game's (game.ts padIcon): ring + knob in the pad's colour. */
+/* A thumb pad drawn like the game's (game.ts padIcon): ring + D-pad arms in the pad's colour. */
 .pad {
   display: inline-flex;
   width: 32px;
@@ -252,12 +258,15 @@ body {
   stroke-width: 3;
 }
 
-.pad .chev {
-  fill: none;
-  stroke: #ffffff;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+/* The pad's arms: cream, the one(s) to press lit in the pad's colour (BOOST gold). */
+.pad .arm,
+.pad .knob {
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+
+.pad .arm {
+  fill: var(--surface);
 }
 
 .pad.front .ring {
@@ -276,8 +285,143 @@ body {
   fill: var(--gold);
 }
 
+/* The BOOST arm lights gold on either pad, as in the game. */
+.pad .knob.boost {
+  fill: var(--gold);
+}
+
 .joiner {
   opacity: 0.7;
+}
+
+/* The COMMENT sheet over the results card: a cream card like the game's own
+   dialogs. Text in it can be selected and typed (the page itself cannot). */
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--scrim);
+}
+
+.sheet[hidden] {
+  display: none;
+}
+
+.sheet-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 400px;
+  margin: 0;
+  padding: 18px 18px 20px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--raised);
+  color: var(--ink-text);
+}
+
+.sheet-eyebrow {
+  margin: 0;
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--pop);
+}
+
+.sheet-card h2 {
+  margin: 0;
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-size: 24px;
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+
+.sheet-who,
+.sheet-note {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+.sheet-label {
+  margin-top: 4px;
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sheet-card textarea {
+  width: 100%;
+  min-height: 74px;
+  resize: none;
+  padding: 10px 12px;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  background: var(--surface-inset);
+  color: var(--ink-text);
+  font: 16px/1.35 'Barlow', system-ui, sans-serif;   /* 16 px: phones do not zoom in */
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: auto;
+}
+
+.sheet-card textarea:focus {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.sheet-line {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-inset);
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.sheet-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.sheet-actions button {
+  flex: 1;
+  min-height: 50px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--gold);
+  box-shadow: var(--raised);
+  color: var(--ink-text);
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.sheet-actions button.ghost {
+  flex: 0.7;
+  background: var(--surface);
+}
+
+.sheet-actions button:active {
+  transform: translateY(4px);
+  box-shadow: var(--pressed);
+}
+
+.sheet-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 #loader.failed #loader-text {

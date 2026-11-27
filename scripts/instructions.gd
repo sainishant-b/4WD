@@ -3,10 +3,11 @@ extends Control
 ## asked for it short). Four tiles show the hook, each a little car with its
 ## wheels turned, the keys (or thumb pads) that do it, and its name: FRONT,
 ## REAR, SPIN TURN (opposite ways), SIDEWAYS (same way). Under them the one rule
-## (a red pip per hit: 5 hits = out, from game.gd `MAX_WALL_TOUCHES`) and the rest
-## of the controls as key caps.
+## (a red pip per hit: 5 hits = out, from game.gd `MAX_WALL_TOUCHES`), that the
+## car drives itself (AUTO GAS - JUST STEER), and the rest of the controls
+## (BOOST, pause) as key caps.
 ## On touch the pads are drawn like the real ones (`HudStyle.pad_icon()`: the
-## red FRONT / gold REAR ring and its knob pushed the way to slide).
+## red FRONT / gold REAR ring round its three arms, the one to press lit).
 ## Shown once on first launch (and from the menu's "How to Play"). GOT IT -> menu.
 ## On Reddit it is never forced: Today's Circuit has a How to Play button, and
 ## GOT IT goes back to Today's Circuit.
@@ -68,6 +69,12 @@ func _build() -> void:
 	for t in TILES:
 		grid.add_child(_tile(t, touch, narrow))
 	vb.add_child(_centered(grid))
+
+	# The car drives itself: the player only steers (and boosts).
+	var auto := _label("AUTO GAS - JUST STEER", 18 if narrow else 22)
+	auto.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	HudStyle.style_title(auto)
+	vb.add_child(auto)
 
 	# The one rule.
 	var rule := HBoxContainer.new()

@@ -1,6 +1,6 @@
-// Inline post view: shows today's circuit (its name and a picture of the
-// track, from tracks.ts) and the viewer's standing, then opens the game
-// full-screen. Kept tiny so the post paints instantly in the
+// Inline post view: shows today's circuit (its name, and the track drawn as
+// the race looks at night with a racer lapping it, from tracks.ts) beside the
+// steering demo, and the viewer's standing; then opens the game full-screen. Kept tiny so the post paints instantly in the
 // feed; the 36 MB engine only downloads after the player taps Drive.
 
 import { requestExpandedMode } from '@devvit/web/client';
@@ -16,104 +16,173 @@ function el(id: string): HTMLElement {
   return node;
 }
 
-/** How long the splash's car dot takes to lap the thumbnail. */
-const LAP_MS = 7000;
-/** The animation frame of the car dot now running, so a redraw can stop it. */
+/** How long the racer takes to lap today's circuit on the splash. */
+const LAP_MS = 9000;
+/** The animation frame of the lapping racer, so a redraw can stop it. */
 let lapFrame = 0;
 
-function line(svg: Element, cls: string, points: string, width: number): void {
-  const shape = document.createElementNS(SVG_NS, 'polyline');
-  shape.setAttribute('class', cls);
-  shape.setAttribute('points', points);
-  shape.setAttribute('stroke-width', String(width));
-  svg.appendChild(shape);
+/** Adds an SVG element with these attributes (attributes only: Reddit's CSP allows no inline styles). */
+function shape(parent: Element, tag: string, attrs: Record<string, string | number>): SVGElement {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
+  parent.appendChild(node);
+  return node;
+}
+
+function line(svg: Element, cls: string, points: string, width: number): SVGElement {
+  return shape(svg, 'polyline', { class: cls, points, 'stroke-width': width });
 }
 
 /**
- * Draws a circuit the way the game does: green road, white edges, a dark
- * casing, and a gold bar across the start/finish line. Attributes only (no
- * inline styles), which Reddit's CSP allows.
+ * Draws today's circuit the way the race looks at night: dark asphalt between
+ * white limit lines with a faint glow, gold lane dashes and a gold start line;
+ * then a racer laps it (`lapCar`).
  */
 function drawTrack(svg: Element, track: TrackShape): void {
-  svg.replaceChildren();
-  svg.setAttribute('viewBox', `0 0 ${track.width} ${track.height}`);
-  const pairs: string[] = [];
-  for (let i = 0; i + 1 < track.points.length; i += 2) pairs.push(`${track.points[i]},${track.points[i + 1]}`);
-  pairs.push(pairs[0] as string); // close the loop
-  const points = pairs.join(' ');
-  // Thumbnail-sized, so the edges are drawn wider than true scale to stay visible.
-  const road = track.roadWidth * 1.6;
-  const edge = Math.max(track.width, track.height) * 0.012;
-  line(svg, 'casing', points, road + edge * 4);
-  line(svg, 'edge', points, road + edge * 2);
-  line(svg, 'road', points, road);
-  const [sx, sy] = track.start;
-  const [dx, dy] = track.startDir;
-  const half = road / 2 + edge;
-  line(svg, 'start', `${sx - dy * half},${sy + dx * half} ${sx + dy * half},${sy - dx * half}`, edge * 2.5);
-  lapCar(svg, track, road);
-}
-
-/**
- * A gold dot with a short trail lapping the circuit from the start line, the
- * way the race goes (the points run in driving order). Attributes only, set
- * each frame; a still dot on the start line when the viewer asks for less
- * motion.
- */
-function lapCar(svg: Element, track: TrackShape, road: number): void {
   cancelAnimationFrame(lapFrame);
+  svg.replaceChildren();
+  // A little wider than true scale, so the road reads at this size.
+  const road = track.roadWidth * 1.5;
+  const unit = track.roadWidth * 0.1; // about a pixel on the post
+  svg.setAttribute('viewBox', `${-road} ${-road} ${track.width + road * 2} ${track.height + road * 2}`);
   const xs: number[] = [];
   const ys: number[] = [];
   for (let i = 0; i + 1 < track.points.length; i += 2) {
     xs.push(track.points[i] as number);
     ys.push(track.points[i + 1] as number);
   }
-  if (xs.length < 2) return;
-  xs.push(xs[0] as number); // close the loop
-  ys.push(ys[0] as number);
-  const along = [0];
-  for (let i = 1; i < xs.length; i++) {
-    const step = Math.hypot((xs[i] as number) - (xs[i - 1] as number), (ys[i] as number) - (ys[i - 1] as number));
-    along.push((along[i - 1] as number) + step);
+  if (xs.length < 3) return;
+  const pairs = xs.map((x, i) => `${x},${ys[i] as number}`);
+  pairs.push(pairs[0] as string); // close the loop
+  const points = pairs.join(' ');
+  line(svg, 'glow', points, road + unit * 22);
+  line(svg, 'casing', points, road + unit * 7);
+  line(svg, 'edge', points, road + unit * 4);
+  line(svg, 'road', points, road);
+  line(svg, 'lane', points, unit * 1.2).setAttribute('stroke-dasharray', `${unit * 7} ${unit * 9}`);
+  const [sx, sy] = track.start;
+  const [dx, dy] = track.startDir;
+  const half = road / 2 + unit * 2;
+  line(svg, 'start', `${sx - dy * half},${sy + dx * half} ${sx + dy * half},${sy - dx * half}`, unit * 5);
+  lapCar(svg, xs, ys, road);
+}
+
+/** The racer, nose along +x, 60 units long: wings, tyres, body, stripe, helmet. */
+function racer(parent: Element): SVGElement {
+  const car = shape(parent, 'g', { class: 'racer' });
+  shape(car, 'ellipse', { class: 'beam', cx: 46, cy: 0, rx: 30, ry: 17, fill: 'url(#beam)' });
+  const tyres: [number, number, number, number][] = [[-25, -19, 12, 7], [-25, 12, 12, 7], [12, -18, 11, 6], [12, 12, 11, 6]];
+  for (const [x, y, width, height] of tyres) shape(car, 'rect', { class: 'tyre', x, y, width, height, rx: 2 });
+  shape(car, 'rect', { class: 'wing', x: -30, y: -14, width: 7, height: 28, rx: 2 });
+  shape(car, 'rect', { class: 'wing', x: 24, y: -15, width: 5, height: 30, rx: 2 });
+  shape(car, 'path', { class: 'body', d: 'M-24 -8Q-16 -11 -6 -10L8 -6L27 -3V3L8 6L-6 10Q-16 11 -24 8Z' });
+  shape(car, 'rect', { class: 'stripe', x: -22, y: -1.5, width: 48, height: 3, rx: 1.5 });
+  shape(car, 'circle', { class: 'helmet', cx: -4, cy: 0, r: 4 });
+  return car;
+}
+
+/**
+ * The racer laps the circuit from the start line, the way the race goes (the
+ * points run in driving order): quicker on the straights, easing off for the
+ * bends, a red tail-light streak behind it and its headlights ahead. Parked on
+ * the start line when the viewer asks for less motion.
+ */
+function lapCar(svg: Element, xs: number[], ys: number[], road: number): void {
+  // Resample the loop evenly, so speeds and the trail work in steps of `step`.
+  const step = road * 0.2;
+  const px: number[] = [];
+  const py: number[] = [];
+  const count = xs.length;
+  for (let i = 0; i < count; i++) {
+    const x0 = xs[i] as number;
+    const y0 = ys[i] as number;
+    const x1 = xs[(i + 1) % count] as number;
+    const y1 = ys[(i + 1) % count] as number;
+    const parts = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / step));
+    for (let j = 0; j < parts; j++) {
+      px.push(x0 + ((x1 - x0) * j) / parts);
+      py.push(y0 + ((y1 - y0) * j) / parts);
+    }
   }
-  const lap = along[along.length - 1] as number;
-  const at = (distance: number): string => {
-    const d = ((distance % lap) + lap) % lap;
+  const n = px.length;
+  const wrap = (i: number): number => ((i % n) + n) % n;
+  const heading = (i: number, reach = 3): number =>
+    Math.atan2(
+      (py[wrap(i + reach)] as number) - (py[wrap(i - reach)] as number),
+      (px[wrap(i + reach)] as number) - (px[wrap(i - reach)] as number),
+    );
+  const turn = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+
+  // Speed from how sharply the road bends here (1 = flat out), eased so the car
+  // brakes into a bend and pulls out of it.
+  const raw: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const bend = turn(heading(i - 2, 2), heading(i + 2, 2)) / (4 * step); // 1 / radius
+    raw.push(1 / (1 + 2.2 * bend * road));
+  }
+  const ease = 12;
+  const speed: number[] = [];
+  for (let i = 0; i < n; i++) {
+    let sum = 0;
+    for (let k = -ease; k <= ease; k++) sum += raw[wrap(i + k)] as number;
+    speed.push(sum / (ease * 2 + 1));
+  }
+  const clock = [0]; // time to reach each step, in flat-out steps
+  for (let i = 0; i < n; i++) clock.push((clock[i] as number) + 1 / (speed[i] as number));
+  const lap = clock[n] as number;
+
+  const defs = shape(svg, 'defs', {});
+  const beam = shape(defs, 'radialGradient', { id: 'beam' });
+  shape(beam, 'stop', { offset: '0%', 'stop-color': '#ffe9a8', 'stop-opacity': 0.6 });
+  shape(beam, 'stop', { offset: '100%', 'stop-color': '#ffe9a8', 'stop-opacity': 0 });
+  const TRAIL_PARTS = 6;
+  const PART_STEPS = 5;
+  const trail: SVGElement[] = [];
+  for (let k = 0; k < TRAIL_PARTS; k++) {
+    trail.push(
+      shape(svg, 'polyline', {
+        class: 'trail',
+        'stroke-width': road * 0.22,
+        'stroke-opacity': (0.55 * (k + 1)) / TRAIL_PARTS,
+      }),
+    );
+  }
+  const car = racer(svg);
+  const scale = (road * 1.35) / 60;
+
+  const place = (time: number): void => {
+    const t = ((time % lap) + lap) % lap;
     let lo = 0;
-    let hi = along.length - 1;
+    let hi = n;
     while (hi - lo > 1) {
       const mid = (lo + hi) >> 1;
-      if ((along[mid] as number) <= d) lo = mid;
+      if ((clock[mid] as number) <= t) lo = mid;
       else hi = mid;
     }
-    const span = (along[hi] as number) - (along[lo] as number) || 1;
-    const t = (d - (along[lo] as number)) / span;
-    const x = (xs[lo] as number) + ((xs[hi] as number) - (xs[lo] as number)) * t;
-    const y = (ys[lo] as number) + ((ys[hi] as number) - (ys[lo] as number)) * t;
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  };
-
-  const trail = document.createElementNS(SVG_NS, 'polyline');
-  trail.setAttribute('class', 'trail');
-  trail.setAttribute('stroke-width', String(road * 0.42));
-  const dot = document.createElementNS(SVG_NS, 'circle');
-  dot.setAttribute('class', 'runner');
-  dot.setAttribute('r', String(road * 0.62));
-  dot.setAttribute('stroke-width', String(road * 0.24));
-  svg.append(trail, dot);
-
-  const trailLength = lap * 0.07;
-  const place = (distance: number): void => {
-    const points: string[] = [];
-    for (let k = 0; k <= 8; k++) points.push(at(distance - trailLength * (1 - k / 8)));
-    trail.setAttribute('points', points.join(' '));
-    const [x, y] = (points[8] as string).split(',');
-    dot.setAttribute('cx', x as string);
-    dot.setAttribute('cy', y as string);
+    const f = (t - (clock[lo] as number)) / ((clock[lo + 1] as number) - (clock[lo] as number));
+    const next = wrap(lo + 1);
+    const x = (px[lo] as number) + ((px[next] as number) - (px[lo] as number)) * f;
+    const y = (py[lo] as number) + ((py[next] as number) - (py[lo] as number)) * f;
+    const angle = (heading(lo) * 180) / Math.PI;
+    car.setAttribute(
+      'transform',
+      `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${angle.toFixed(1)}) scale(${scale.toFixed(3)})`,
+    );
+    // The streak: older parts fainter, the newest ending at the car.
+    for (let k = 0; k < TRAIL_PARTS; k++) {
+      const from = lo - (TRAIL_PARTS - k) * PART_STEPS;
+      const points: string[] = [];
+      for (let j = 0; j <= PART_STEPS; j++) {
+        const i = wrap(from + j);
+        points.push(`${(px[i] as number).toFixed(1)},${(py[i] as number).toFixed(1)}`);
+      }
+      if (k === TRAIL_PARTS - 1) points.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+      (trail[k] as SVGElement).setAttribute('points', points.join(' '));
+    }
   };
   place(0);
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    trail.setAttribute('points', '');
+    for (const part of trail) part.setAttribute('points', '');
     return;
   }
   const started = performance.now();

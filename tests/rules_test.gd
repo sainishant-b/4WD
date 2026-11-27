@@ -41,9 +41,17 @@ func _save_text() -> String:
 
 ## Puts the car on the centre line at `fraction` of the lap, nose pointing at
 ## the wall on `side` (+1 left of travel, -1 right), and drives it into it.
+## The car drives itself (since 2026-11-25), so it is first parked clear of the
+## walls on the centre line for a moment: the ram is then a new contact, not
+## the tail of the last one.
 func _ram(fraction: float, side: float, frames: int) -> void:
 	var idx := int(_line.size() * fraction)
 	var along: Vector2 = _builder.tangent(_line, idx)
+	_car.position = _line[idx]
+	_car.rotation = along.angle() + PI / 2.0
+	_car.velocity = Vector2.ZERO
+	_car.ang_vel = 0.0
+	await _frames(24)
 	var toward: Vector2 = Vector2(-along.y, along.x) * side
 	_car.position = _line[idx]
 	_car.rotation = toward.angle() + PI / 2.0

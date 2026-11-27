@@ -4,8 +4,11 @@ extends Node
 ##
 ## That page exposes a small object, `window.FWS` (see reddit/src/client/game.ts):
 ## the text of GET /api/init, the screen to open first, `request()` to call
-## the server, and `avatar()` to load a player's avatar picture. This autoload reads it through JavaScriptBridge.get_interface;
-## never JavaScriptBridge.eval, which Reddit's content policy blocks.
+## the server, `avatar()` to load a player's avatar picture, and Reddit's own
+## prompts: `login()`, `share()` and `comment()` (the page's COMMENT sheet,
+## where the player sees what will be posted and confirms it). This autoload
+## reads it through JavaScriptBridge.get_interface; never
+## JavaScriptBridge.eval, which Reddit's content policy blocks.
 ##
 ## Everywhere else (desktop, Android, a plain web export) `available` is false
 ## and nothing here does anything, so callers just check `is_available()`.
@@ -20,6 +23,8 @@ var day: int = 0                ## Daily Circuit number of the post.
 var daily_level_id: int = -1    ## Permanent id of the level that is today's circuit.
 var is_today: bool = true       ## False on an older day's post (still playable, no streak).
 var flair_on: bool = false      ## The player has opted in to showing their streak as user flair.
+var joined: bool = false        ## The player tapped JOIN on a results card (not offered again).
+var subreddit: String = ""      ## The post's subreddit, without "r/" (JOIN's label).
 var day_rank: int = 0           ## The player's place on this day's board; 0 = not on it yet.
 var streak: int = 0             ## The player's current streak of days.
 var start_screen: String = ""   ## "leaderboard" when the post asked to open there.
@@ -31,6 +36,9 @@ var transport: Callable = Callable()
 ## Test hook: when set, `avatar()` asks this (url, done) for the base64 PNG
 ## instead of the page.
 var avatar_transport: Callable = Callable()
+## Test hook: when set, the page's prompts (`login`, `share`, `comment`) go to
+## this as (name, args, done) instead of the page.
+var page_transport: Callable = Callable()
 
 const INIT_RETRIES := 40        # the page fetches /api/init while the engine boots
 const INIT_RETRY_SECONDS := 0.25
@@ -83,6 +91,9 @@ func apply_init(data: Variant) -> void:
 	daily_level_id = int(data.get("levelId", -1))
 	is_today = bool(data.get("isToday", true))
 	flair_on = bool(data.get("flairOn", false))
+	joined = bool(data.get("joined", false))
+	var sub: Variant = data.get("subreddit")
+	subreddit = sub if sub is String else ""
 	var me: Variant = data.get("me")
 	day_rank = int(me.get("rank", 0)) if me is Dictionary else 0
 	var days: Variant = data.get("streak")
@@ -112,6 +123,60 @@ func request(method: String, path: String, body: Dictionary, done: Callable) -> 
 
 func _forget(id: int) -> void:
 	_pending.erase(id)
+
+
+## Reddit's log-in / sign-up prompt (logged out only). The page reloads after
+## a log-in and posts a run raced logged out then (game.ts PENDING_RUN_KEY).
+func login() -> void:
+	if page_transport.is_valid():
+		page_transport.call("login", [], func(_result: String) -> void: pass)
+	elif _bridge != null:
+		_bridge.login()
+
+
+## Reddit's share sheet for this post; `done` gets "shared", or "" if it failed.
+func share(title: String, text: String, done: Callable) -> void:
+	_page_call("share", [title, text], done)
+
+
+## The page's COMMENT sheet: it shows what will be posted and from whose
+## account, takes the player's own words if they want, and posts only when they
+## confirm. `done` gets "posted", "cancelled" or "failed" ("" if no page).
+func comment(done: Callable) -> void:
+	_page_call("comment", [], done)
+
+
+## JOIN: subscribes the player to the post's subreddit (only ever from their
+## tap). `done` gets true when it worked.
+func join(done: Callable) -> void:
+	request("POST", "/api/join", {}, func(result: Variant) -> void:
+		var ok := result is Dictionary and bool(result.get("joined", false))
+		if ok:
+			joined = true
+		done.call(ok)
+	)
+
+
+func _page_call(name: String, args: Array, done: Callable) -> void:
+	if page_transport.is_valid():
+		page_transport.call(name, args, done)
+		return
+	if _bridge == null:
+		done.call("")
+		return
+	var id := _next_id
+	_next_id += 1
+	var callback := JavaScriptBridge.create_callback(func(a: Array) -> void:
+		var result: String = a[0] if a.size() > 0 and a[0] is String else ""
+		_forget.call_deferred(id)
+		done.call(result)
+	)
+	_pending[id] = callback
+	match name:
+		"share":
+			_bridge.share(args[0], args[1], callback)
+		"comment":
+			_bridge.comment(callback)
 
 
 ## A player's avatar picture, from a URL the server sent with the board rows.
