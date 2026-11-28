@@ -93,14 +93,11 @@ app.get('/api/init', async (c) => {
   });
 });
 
-// ?board=overall|level|day  &level=<permanent level id>  &limit=<rows, up to 50>
+// ?board=week|day  &limit=<rows, up to 50>
 app.get('/api/leaderboard', async (c) => {
   const day = dayFromPostData(context.postData, Date.now());
-  const level = Number(c.req.query('level'));
   const limit = Number(c.req.query('limit')) || undefined;
-  const board = await getLeaderboard(
-    redis, day, context.username ?? null, c.req.query('board') ?? 'day', level, limit,
-  );
+  const board = await getLeaderboard(redis, day, context.username ?? null, c.req.query('board') ?? 'day', limit);
   return c.json(await withAvatars(redis, snoovatar, board));
 });
 

@@ -1,10 +1,11 @@
 // Inline post view: shows today's circuit (its name, and the track drawn as
-// the race looks at night with a racer lapping it, from tracks.ts) beside the
+// the race looks at night with a racer lapping it: the day's generated
+// circuit from the server's init, or a hand-made level from tracks.ts) beside the
 // steering demo, and the viewer's standing; then opens the game full-screen. Kept tiny so the post paints instantly in the
 // feed; the 36 MB engine only downloads after the player taps Drive.
 
 import { requestExpandedMode } from '@devvit/web/client';
-import type { InitResponse } from '../shared/api.ts';
+import type { CircuitShape, InitResponse } from '../shared/api.ts';
 import { formatDate, formatTime } from './format.ts';
 import { TRACKS, type TrackShape } from './tracks.ts';
 
@@ -193,21 +194,24 @@ function lapCar(svg: Element, xs: number[], ys: number[], road: number): void {
   lapFrame = requestAnimationFrame(frame);
 }
 
-function renderToday(levelId: number): void {
-  const track = TRACKS[levelId];
+/** Today's circuit: the generated one the server sent, else a hand-made level. */
+function renderToday(init: InitResponse): void {
+  const track: TrackShape | CircuitShape | undefined = init.today ?? TRACKS[init.levelId];
   if (!track) return;
   drawTrack(el('track'), track);
   el('today-name').textContent = track.name;
   const weekday = track.weekday.charAt(0) + track.weekday.slice(1).toLowerCase();
   const laps = `${track.laps} lap${track.laps === 1 ? '' : 's'}`;
-  el('today-detail').textContent = `${weekday} · ${laps} · top speed ${track.topSpeed}`;
+  el('today-detail').textContent = 'tier' in track
+    ? `${weekday} · difficulty ${track.tier}/7 · ${laps}`
+    : `${weekday} · ${laps} · top speed ${track.topSpeed}`;
   el('today').hidden = false;
   document.body.classList.add('has-today');
 }
 
 function render(init: InitResponse): void {
   el('eyebrow').textContent = `Daily Circuit #${init.day} · ${formatDate(init.date)}`;
-  renderToday(init.levelId);
+  renderToday(init);
   el('stat-best').textContent = init.me ? formatTime(init.me.timeMs) : '--';
   el('stat-rank').textContent = init.me ? `#${init.me.rank}` : '--';
   el('stat-streak').textContent = String(init.streak.current);

@@ -397,6 +397,22 @@ func _steer_rate(current: float, target: float) -> float:
 ## Steering stiffens with speed: the share of full lock left at `speed`, down
 ## to `high_speed_lock` at the cruising speed (and held there on a boost). Eased
 ## in (squared), so a car slowed for a hairpin keeps most of its lock.
+## Scales the car's speed by `k` (casual's EASY / HARD speeds; game.gd calls it
+## once, before the race starts): the top speed, the drive, the boost and the
+## pad's push go up by k and the drag down by k, so the cruising speed moves by
+## k while the time to reach it stays the same (rolling_resistance sets that and
+## stays put; the same scaling the 2026-11-22 and -25 slow-downs used). The
+## grip does not scale, so a faster car slides sooner in a bend.
+func scale_speed(k: float) -> void:
+	max_speed *= k
+	accel_force *= k
+	drag /= k
+	boost_accel *= k
+	boost_decel *= k
+	pad_kick *= k
+	pad_accel *= k
+
+
 func lock_factor(speed: float) -> float:
 	var k := clampf(speed / cruise_speed(), 0.0, 1.0)
 	return lerpf(1.0, high_speed_lock, k * k)

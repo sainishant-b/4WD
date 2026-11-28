@@ -5,7 +5,7 @@ Steer both axles the same way and the car **crab-walks** sideways; steer them op
 and it does a **tight pivot**. Race a looped **circuit**: hit the checkpoint gates in order
 and cross the start/finish line to complete a lap. A **ranked** race is **one lap**, and **the
 fifth wall hit is game over**. **Casual** races are **three laps** on any map with no wall-hit
-limit, just the time. **The car drives itself**: you only steer the two axles and fire a
+limit, just the time, at the car speed you pick (**EASY / MEDIUM / HARD**). **The car drives itself**: you only steer the two axles and fire a
 boost, with exactly the same controls on a keyboard and a phone, so the leaderboard is fair.
 Gold **boost pads** fling you down the straights. The handling is a sim-ish slip-angle model
 (see Tuning).
@@ -147,12 +147,31 @@ the window is resized across the two.
   order (a level opens once the one before it has been finished). Difficulty rises level by
   level: the road narrows and the top speed climbs from Level 3 on.
 - **Casual** (the main menu's Casual, or CASUAL on Today's Circuit): every map open, three laps,
-  no wall-hit limit, no medals, nothing sent online; your best casual time per map is kept.
-- **Inside a Reddit post it is one circuit a day.** Play opens **Today's Circuit**: that day's
-  level drawn as a diagram (`scripts/track_diagram.gd`: the road at true proportions, the
-  chequered start line, a gold arrow for the direction), its top speed, your best, its medal
-  times, a big **DRIVE** button, and Back beside How to Play. No other level is offered there,
-  and the results card has no "Next".
+  no wall-hit limit, no medals, nothing sent online. A **SPEED** row above the maps picks the
+  car's speed: **EASY** (0.8x), **MEDIUM** (the map's own) or **HARD** (1.25x); the car still
+  takes as long to get up to speed. The pick is saved, and your best casual time per map is kept
+  for each speed.
+- **Inside a Reddit post it is a new circuit every day.** Play opens **Today's Circuit**: that
+  day's **generated** circuit (never repeated; its weekday sets its difficulty, 1 on Mondays up
+  to 7 on Sundays) drawn as a diagram (`scripts/track_diagram.gd`: the road at true proportions,
+  the chequered start line, a gold arrow for the direction), its top speed, your best, its medal
+  times, a big **DRIVE** button, and Back beside How to Play. No other circuit is offered there,
+  and the results card has no "Next". The seven levels below are the hand-made ones: the ranked
+  ladder on desktop and Android, and Casual everywhere.
+- **The daily circuits** come from `tools/daily_tracks.gd`, run once to make a bank of them
+  (`data/daily_tracks.json` for the game, `reddit/src/server/daily-tracks.ts` for the server):
+  735 days from Daily Circuit #1 (16 Nov 2026), so to November 2028. For each day it draws a
+  loop from a seed, with the tier's road width and car speed (the hand-made level of the same
+  weekday) and its features (a broad sweep into the infield, hairpin tongues, esses), and keeps
+  it only if it passes the track test's geometry checks and a bot driver laps it without a wall
+  hit; the bot's lap sets the medals (gold +10%, silver +40%, bronze +80%). To extend the bank:
+  ```bash
+  godot --headless --fixed-fps 60 --path . -s tools/daily_tracks.gd -- --days 1-182 --out <dir>
+  # ... more ranges at once in other terminals (a range of 180 days takes ~7 min), then
+  godot --headless --path . -s tools/daily_tracks.gd -- --merge <dir>
+  ```
+  then re-run `npm run export:godot` in `reddit/`. Days past the bank fall back to the
+  hand-made level of their weekday.
 
   | Level | Road | Top speed | Character |
   |---|---|---|---|
@@ -199,15 +218,15 @@ your time automatically.
 **Inside a Reddit post** the board comes from the game's own Devvit server (no setup) and players
 are their Reddit accounts:
 
-- **OVERALL** (the first board): each player's best one-lap times on **all 7 levels added up, lowest
-  total on top**. A player appears once they have a time on every level; until then the screen
-  says how many they have.
-- **One board per level**: best time ever on that level.
+- **WEEK** (the first board): the week's championship, Monday's circuit to Sunday's. Each day's
+  top 10 score **25-18-15-12-10-8-6-4-2-1** points (as in F1; the way Trackmania's Track of the
+  Day turns a day's places into points); most points first, more wins breaking a tie. It starts
+  again each Monday; today's points move until the day ends. Worked out from the day boards
+  when read, so nothing extra is stored.
 - **TODAY** (the second board): fastest on the day's circuit.
-- **Daily Circuit**: each day one level is featured, by UTC weekday (Monday = Level 1, Sunday =
-  Level 7). Ranked one-lap times only; casual races never go online. Its board and the streak
-  shown on the post count only that level. The post's **Leaderboard** button opens the game
-  straight onto the boards.
+- **Daily Circuit**: a new generated circuit every UTC day (see above). Ranked one-lap times
+  only, and only on the post's own day's circuit; casual races never go online. The post's
+  **Leaderboard** button opens the game straight onto the boards.
 - **The results card** after a finish shows a medal disc, your times, your place on today's
   board on a gold plate ("#12 / TODAY'S RANK / of 340 racers") that rolls down to your place
   (TOP 10 / FASTEST for the best ones, UP n when you climbed), a NEW BEST sticker, your streak in
@@ -312,16 +331,20 @@ it, the newcomer's moves hint, the portrait/landscape
 switch, and the mouse pressing the pads in a phone-shaped window). The track geometry has one too:
 `godot --headless --path . -s tests/track_test.gd` (no folded edges, no over-tight bends, the
 road never running into itself, gates and start slot on the road, and every boost pad on the
-road, clear of the gates, with room after it, for all 7 levels and the multiplayer track). And the rules:
+road, clear of the gates, with room after it, for all 7 levels, the multiplayer track and a
+sample of the generated daily circuits; and the daily bank itself: a circuit for every day, the
+weekday's tier, no repeats). And the rules:
 `godot --headless --fixed-fps 60 --path . -s tests/rules_test.gd` (seven levels by weekday,
 difficulty order, no obstacles, ranked one lap vs casual three with no limit, and the
 five-wall-hits rule: what counts as one hit, the warnings, and game over). And the handling:
 `godot --headless --fixed-fps 60 --path . -s tests/handling_test.gd` (letting go of the steering
 straightens the wheels at once and the car stops turning soon after, a held turn never speeds
-the car up, the pivot still swings it round, it drives itself to its cruise, and a boost is one
-burst a press that refills in `boost_recharge`). And the Reddit path against a stand-in
-server: `godot --headless --fixed-fps 60 --path . -s tests/leaderboard_test.gd` (the boards, the
-results card's place, streak, flair, SHARE / COMMENT / JOIN and LOG IN).
+the car up, the pivot still swings it round, it drives itself to its cruise, a boost is one
+burst a press that refills in `boost_recharge`, and casual's EASY / HARD move the cruise by
+their factor without changing how long it takes to get there). And the Reddit path against a stand-in
+server: `godot --headless --fixed-fps 60 --path . -s tests/leaderboard_test.gd` (the day's
+generated circuit loading, the WEEK and TODAY boards, the results card's place, streak, flair,
+SHARE / COMMENT / JOIN and LOG IN).
 
 - **Why a custom loader:** Reddit's web view blocks inline `<script>`/`<style>`, which Godot's
   default `index.html` uses. `tools/export-godot.mjs` discards that page and keeps only the engine
@@ -331,8 +354,9 @@ results card's place, streak, flair, SHARE / COMMENT / JOIN and LOG IN).
   the last export, not the live project. (If Godot finishes but hangs on exit, as 4.7 does on
   this machine, the script stops it after a short grace period and carries on.)
 - **Post flow:** the post shows `splash.html` inline (tiny, instant): the day, today's circuit
-  drawn from `src/client/tracks.ts` (written from the game by `tools/track-shapes.gd` during
-  `npm run export:godot`) as a night circuit with a racer lapping it, the steering demo beside
+  (its outline comes in `/api/init`, made by `src/server/circuit-shape.ts` from the day's
+  waypoints; a hand-made level's from `src/client/tracks.ts`, written from the game by
+  `tools/track-shapes.gd` during `npm run export:godot`) as a night circuit with a racer lapping it, the steering demo beside
   it (tyres rolling as they steer), and your best, rank and streak. Tapping Drive opens `game.html`
   expanded, and only then is the engine downloaded. The game opens on Today's Circuit.
 - **Engine download:** the export also writes `index.wasm.gz` (37.7 MB -> 9.7 MB), and

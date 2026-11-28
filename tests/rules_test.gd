@@ -113,6 +113,21 @@ func _run() -> void:
 	_check("casual: every map is open", all_open)
 	_check("casual: there is always a next map", game.has_next_level(0) and not game.has_next_level(6))
 	_check("the level table itself is untouched", not game.get_level(2).has("laps"))
+	var saved_speed: int = game.casual_speed
+	game.casual_speed = game.SPEED_HARD
+	var hard_k: float = game.speed_factor()
+	game.casual_speed = game.SPEED_EASY
+	var easy_k: float = game.speed_factor()
+	game.casual = false
+	var ranked_k: float = game.speed_factor()
+	game.casual = true
+	_check("casual EASY is slower and HARD faster; a ranked race never changes speed",
+		easy_k < 1.0 and hard_k > 1.0 and ranked_k == 1.0, "easy %.2f hard %.2f ranked %.2f" % [easy_k, hard_k, ranked_k])
+	_check("casual bests are kept per speed (MEDIUM in the old keys)",
+		game._casual_key("casual_best", game.SPEED_MEDIUM) == "casual_best"
+		and game._casual_key("casual_best", game.SPEED_HARD) == "casual_best_hard"
+		and game._casual_key("casual_lap", game.SPEED_EASY) == "casual_lap_easy")
+	game.casual_speed = game.SPEED_HARD
 
 	print("casual has no wall-hit limit")
 	root.size = Vector2i(1280, 720)
@@ -125,6 +140,10 @@ func _run() -> void:
 	var casual_hud = _race.get_node("HUD")
 	_check("the casual race runs three laps, no hit pips", _race._laps == 3 and casual_hud._wall_limit == 0,
 		"laps=%d limit=%d" % [_race._laps, casual_hud._wall_limit])
+	_check("... at the picked speed (HARD), named on the HUD",
+		is_equal_approx(_car.max_speed, float(game.get_level(0)["max_speed"]) * hard_k)
+		and casual_hud._level_label.text == "LEVEL 1 · HARD",
+		"top %.0f, label %s" % [_car.max_speed, casual_hud._level_label.text])
 	for fraction in [0.15, 0.3, 0.45, 0.6, 0.75, 0.9]:
 		await _frames(90)
 		await _ram(fraction, 1.0, 20)
@@ -132,6 +151,7 @@ func _run() -> void:
 		"hits=%d state=%d" % [_race._wall_touches, _race._state])
 	_check("no warning banner in casual", not casual_hud._warn_label.visible)
 	game.casual = false
+	game.casual_speed = saved_speed
 
 	print("five wall hits (ranked)")
 	game.current_level = 0

@@ -10,7 +10,15 @@ extends Node
 ##    are the records: medals, unlocks, the online leaderboard and the Daily
 ##    Circuit.
 ##  - **Casual** (`casual` true): THREE laps on any map, no wall-hit limit, just
-##    the time. Kept apart as a personal best per map; never on a leaderboard.
+##    the time, at the car speed the player picks (`casual_speed`: EASY, MEDIUM
+##    = the map's own, HARD). Kept apart as a personal best per map and speed;
+##    never on a leaderboard.
+##
+## Inside a Reddit post the ranked race is the day's **generated circuit**: a new
+## track every day from `DAILY_BANK` (made by tools/daily_tracks.gd), its
+## difficulty set by the weekday (Monday tier 1, the easiest ... Sunday tier 7).
+## It sits in the slot after the seven levels (`DAILY_SLOT`), so everything that
+## takes a level slot works on it; `daily_index()` loads it for the post's day.
 
 const SAVE_PATH := "user://save.json"
 
@@ -196,6 +204,31 @@ var current_level: int = 0
 var casual: bool = false   ## The mode of the race being picked or run (see the header).
 var progress: Dictionary = {}
 
+## Casual's car speed (the user, 2026-11-27: "3 options of three different
+## speeds ... easy/medium/hard", in casual only for now, no board). MEDIUM is
+## each map's own speed; the factor scales the top speed and the drive together
+## (car.gd `scale_speed`), so the car takes as long to reach its top speed.
+## Picked on the casual screen and kept in save.json's settings.
+const SPEED_EASY := 0
+const SPEED_MEDIUM := 1
+const SPEED_HARD := 2
+const SPEED_NAMES := ["EASY", "MEDIUM", "HARD"]
+const SPEED_FACTORS := [0.8, 1.0, 1.25]
+var casual_speed: int = SPEED_MEDIUM
+
+## The generated daily circuits, one per day from Daily Circuit #1, never
+## repeating (tools/daily_tracks.gd writes it; reddit/src/server/daily-tracks.ts
+## is the server's copy). Read only inside a Reddit post.
+const DAILY_BANK := "res://data/daily_tracks.json"
+## The slot of the loaded daily circuit: right after the seven levels.
+const DAILY_SLOT := 7
+## A daily circuit's permanent id is this plus its day number.
+const DAILY_ID_BASE := 1000
+## The loaded daily circuit: a level dict like LEVELS' (plus "day", "tier",
+## "weekday"), or empty.
+var daily: Dictionary = {}
+var _bank: Array = []
+
 
 func _ready() -> void:
 	load_progress()
@@ -209,6 +242,8 @@ func level_count() -> int:
 
 
 func get_level(idx: int) -> Dictionary:
+	if idx == DAILY_SLOT and not daily.is_empty():
+		return daily
 	return LEVELS[clampi(idx, 0, LEVELS.size() - 1)]
 
 
@@ -230,6 +265,8 @@ func laps() -> int:
 
 ## The weekday whose Daily Circuit the level in slot `idx` is ("MONDAY"...).
 func weekday_of(idx: int) -> String:
+	if idx == DAILY_SLOT and not daily.is_empty():
+		return String(daily["weekday"])
 	return WEEKDAYS[clampi(idx, 0, WEEKDAYS.size() - 1)]
 
 
@@ -256,8 +293,13 @@ var auto_pause := true
 
 func is_newcomer() -> bool:
 	var finished := 0
-	for i in level_count():
-		if best_time(i) > 0.0 or casual_best(i) > 0.0:
+	for rec in (progress["levels"] as Dictionary).values():   # daily circuits count too
+		if not (rec is Dictionary):
+			continue
+		var done := float(rec.get("best_time", 0.0)) > 0.0
+		for s in SPEED_NAMES.size():
+			done = done or float(rec.get(_casual_key("casual_best", s), 0.0)) > 0.0
+		if done:
 			finished += 1
 	return finished < NEWCOMER_FINISHES
 
@@ -271,7 +313,8 @@ func is_unlocked(idx: int) -> bool:
 func _default_progress() -> Dictionary:
 	return {
 		"levels": {},
-		"settings": {"volume": 0.8, "muted": false, "name": "Player", "controls_hidden": false},
+		"settings": {"volume": 0.8, "muted": false, "name": "Player", "controls_hidden": false,
+			"casual_speed": SPEED_MEDIUM},
 		"seen_instructions": false,
 	}
 
@@ -314,6 +357,9 @@ func load_progress() -> void:
 		progress["settings"]["muted"] = bool(data["settings"].get("muted", false))
 		progress["settings"]["name"] = String(data["settings"].get("name", "Player"))
 		progress["settings"]["controls_hidden"] = bool(data["settings"].get("controls_hidden", false))
+		progress["settings"]["casual_speed"] = clampi(int(data["settings"].get("casual_speed", SPEED_MEDIUM)),
+			0, SPEED_NAMES.size() - 1)
+	casual_speed = int(progress["settings"]["casual_speed"])
 	progress["seen_instructions"] = bool(data.get("seen_instructions", false))
 
 
@@ -393,42 +439,127 @@ func has_next_level(idx: int) -> bool:
 	return idx + 1 < LEVELS.size() and (casual or not Reddit.is_available())
 
 
-## Casual: the best 3-lap time on the map in slot `idx` (0 = none yet).
+## Casual: the best 3-lap time on the map in slot `idx` at the picked speed
+## (0 = none yet).
 func casual_best(idx: int) -> float:
-	return float(_level_record(idx).get("casual_best", 0.0))
+	return float(_level_record(idx).get(_casual_key("casual_best"), 0.0))
 
 
-## Casual: the best single lap driven in casual on that map (0 = none yet).
+## Casual: the best single lap driven in casual on that map at the picked speed
+## (0 = none yet).
 func casual_best_lap(idx: int) -> float:
-	return float(_level_record(idx).get("casual_lap", 0.0))
+	return float(_level_record(idx).get(_casual_key("casual_lap"), 0.0))
 
 
-## Records a finished CASUAL run: keeps the best 3-lap time and best lap, apart
-## from the ranked records (no medal, no unlock). Returns true if the time is a
-## new best.
+## Records a finished CASUAL run at the picked speed: keeps the best 3-lap time
+## and best lap, apart from the ranked records (no medal, no unlock). Returns
+## true if the time is a new best.
 func record_casual(idx: int, total: float, lap: float) -> bool:
 	var levels: Dictionary = progress["levels"]
 	var key := str(level_id(idx))
 	var rec: Dictionary = levels.get(key, {})
-	var prev := float(rec.get("casual_best", 0.0))
+	var best_key := _casual_key("casual_best")
+	var lap_key := _casual_key("casual_lap")
+	var prev := float(rec.get(best_key, 0.0))
 	var improved := prev <= 0.0 or total < prev
 	if improved:
-		rec["casual_best"] = total
-	var prev_lap := float(rec.get("casual_lap", 0.0))
+		rec[best_key] = total
+	var prev_lap := float(rec.get(lap_key, 0.0))
 	if lap > 0.0 and (prev_lap <= 0.0 or lap < prev_lap):
-		rec["casual_lap"] = lap
+		rec[lap_key] = lap
 	levels[key] = rec
 	save_progress()
 	return improved
 
 
+## Where a casual record is kept for a speed: MEDIUM keeps the plain keys (the
+## times from before there was a choice were all at the map's own speed), EASY
+## and HARD add their name ("casual_best_hard").
+func _casual_key(name: String, speed: int = -1) -> String:
+	var s := casual_speed if speed < 0 else speed
+	return name if s == SPEED_MEDIUM else "%s_%s" % [name, String(SPEED_NAMES[s]).to_lower()]
+
+
+## The factor the car's speed is scaled by in a race of the current mode: the
+## picked casual speed's, 1 in a ranked race.
+func speed_factor() -> float:
+	return float(SPEED_FACTORS[casual_speed]) if casual else 1.0
+
+
+func speed_name() -> String:
+	return String(SPEED_NAMES[casual_speed])
+
+
+## Picks casual's car speed (one of the SPEED_* constants) and saves it.
+func set_casual_speed(speed: int) -> void:
+	casual_speed = clampi(speed, 0, SPEED_NAMES.size() - 1)
+	progress["settings"]["casual_speed"] = casual_speed
+	save_progress()
+
+
 ## Slot of today's featured circuit inside a Reddit post, or -1 (not on Reddit,
-## or the day's data has not arrived yet).
+## or the day's data has not arrived yet): `DAILY_SLOT` for a generated circuit
+## (loaded here on first use), or one of the seven levels for a day the bank
+## does not cover.
 func daily_index() -> int:
+	if Reddit.daily_level_id == DAILY_ID_BASE + Reddit.day and load_daily(Reddit.day):
+		return DAILY_SLOT
 	for i in LEVELS.size():
 		if level_id(i) == Reddit.daily_level_id:
 			return i
 	return -1
+
+
+## Puts day `day`'s generated circuit in `DAILY_SLOT`. False when the bank has
+## no circuit for that day.
+func load_daily(day: int) -> bool:
+	if not daily.is_empty() and int(daily["day"]) == day:
+		return true
+	var entry := daily_entry(day)
+	if entry.is_empty():
+		return false
+	daily = daily_level(entry)
+	return true
+
+
+## The bank's raw entry for `day`, or {}.
+func daily_entry(day: int) -> Dictionary:
+	if _bank.is_empty() and FileAccess.file_exists(DAILY_BANK):
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(DAILY_BANK))
+		if data is Dictionary and data.get("days") is Array:
+			_bank = data["days"]
+	var first := int(_bank[0].get("day", 1)) if not _bank.is_empty() else 1
+	var at := day - first
+	if at < 0 or at >= _bank.size():
+		return {}
+	var entry: Dictionary = _bank[at]
+	return entry if int(entry.get("day", -1)) == day else {}
+
+
+## A level dict (the shape of a LEVELS entry) from a bank entry.
+static func daily_level(entry: Dictionary) -> Dictionary:
+	var points: Array = []
+	for p in entry["centerline"]:
+		points.append(Vector2(float(p[0]), float(p[1])))
+	var day := int(entry["day"])
+	return {
+		"id": DAILY_ID_BASE + day,
+		"name": "Circuit #%d" % day,
+		"day": day,
+		"tier": int(entry["tier"]),
+		"weekday": WEEKDAYS[(int(entry["tier"]) - 1) % WEEKDAYS.size()],
+		"track": {
+			"centerline": points,
+			"road_width": float(entry["road_width"]),
+			"boost_pads": entry.get("boost_pads", []),
+			"checkpoint_count": int(entry["checkpoint_count"]),
+		},
+		"max_speed": float(entry["max_speed"]),
+		"accel_force": float(entry["accel_force"]),
+		"gold": float(entry["gold"]),
+		"silver": float(entry["silver"]),
+		"bronze": float(entry["bronze"]),
+	}
 
 
 # --- Settings --------------------------------------------------------------

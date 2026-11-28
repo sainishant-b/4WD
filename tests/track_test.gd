@@ -4,6 +4,10 @@ extends SceneTree
 # than the road can follow, and the gates / start slot must sit on the road.
 # The boost pads must sit on the road, clear of the gates, with at least
 # FEATURE_RUN px of gentle road after them (room to brake).
+# The generated daily circuits (data/daily_tracks.json, from tools/daily_tracks.gd,
+# which runs these same checks on every one) are checked here too: the bank has a
+# circuit for every day from #1 with the weekday's tier, and a sample (the first
+# week, then every 50th day) gets the full geometry checks.
 # Run:
 #   godot --headless --path . -s tests/track_test.gd
 #
@@ -58,6 +62,23 @@ func _run() -> void:
 	for i in game.level_count():
 		tracks.append([game.get_level(i)["name"], game.get_level(i)["track"]])
 	tracks.append(["Multiplayer", game.MP_RACE["track"]])
+
+	print("Daily circuits (data/daily_tracks.json)")
+	var bank: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(game.DAILY_BANK))
+	var days: Array = bank["days"]
+	var in_order := true
+	var tiers_ok := true
+	for i in days.size():
+		in_order = in_order and int(days[i]["day"]) == i + 1
+		tiers_ok = tiers_ok and int(days[i]["tier"]) == i % 7 + 1
+	_check("a circuit for every day from #1, in order", days.size() >= 365 and in_order, "%d days" % days.size())
+	_check("Mondays are tier 1 ... Sundays tier 7", tiers_ok)
+	var seen := {}
+	for d in days:
+		seen[str(d["centerline"])] = true
+	_check("no circuit repeats", seen.size() == days.size(), "%d distinct of %d" % [seen.size(), days.size()])
+	for day in [1, 2, 3, 4, 5, 6, 7] + range(50, days.size() + 1, 50):
+		tracks.append(["Daily #%d (tier %d)" % [day, int(days[day - 1]["tier"])], game.daily_level(days[day - 1])["track"]])
 
 	for entry in tracks:
 		var track: Dictionary = entry[1]

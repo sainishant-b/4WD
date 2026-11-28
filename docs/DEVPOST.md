@@ -23,22 +23,26 @@ browser game.
 
 ### What it does
 
-Every day one circuit is featured in a Reddit post. You open the post, see today's track and
-your standing, tap **Drive** and race one flat-out lap. The twist is the car: the **front and rear
+Every day a brand-new circuit appears in a Reddit post. You open the post, see today's track
+and your standing, tap **Drive** and race one flat-out lap. The twist is the car: the **front and rear
 axles steer independently**. Turn them opposite ways and the car pivots on the spot; turn them
 the same way and it slides sideways like a crab. Hairpins that would stop a normal car become a
 puzzle of when to pivot and when to crab.
 
-- **Daily content:** seven circuits, one for each day of the week (Monday the easiest, Sunday
-  the hardest), a new post at 00:00 UTC created by the app's own scheduler, and older posts stay
-  playable on their own day.
-- **Casual mode:** all seven circuits, three laps, no wall-hit limit, just the time, for players
-  who want to learn the tracks without pressure.
+- **Daily content:** a **new circuit every day, never repeated**, generated ahead of time for
+  two years (735 days). The weekday sets the difficulty: Monday is a wide, flowing loop, and each
+  day after is narrower and faster with more hairpins and esses, up to Sunday's. Every circuit
+  passed the track checks and was lapped cleanly by a bot driver, whose time sets its medals. A
+  new post at 00:00 UTC is created by the app's own scheduler, and older posts stay playable on
+  their own day.
+- **Casual mode:** seven hand-made circuits, three laps, no wall-hit limit, just the time, at
+  the car speed you pick (Easy, Medium or Hard), for players who want to practise without
+  pressure or push themselves faster.
 - **Reddit-native competition:** players are their Reddit accounts. After a finish the results
   card shows your place on today's board ("#12 of 340 today", rolling down to it), a NEW BEST
-  sticker, your streak and a countdown to the next circuit. The leaderboard has TODAY, OVERALL (best times on all seven
-  circuits added up, lowest total first) and a board per circuit, each row with the player's
-  Reddit avatar. Players can opt in to show
+  sticker, your streak and a countdown to the next circuit. The leaderboard has TODAY and WEEK: a weekly championship
+  where each day's top 10 score F1 points (25-18-15 ... 1) and the week runs from Monday's easy
+  circuit to Sunday's hard one, each row with the player's Reddit avatar. Players can opt in to show
   their streak as their user flair in the subreddit ("🔥 4-day streak").
 - **Next steps on Reddit, each one tap:** SHARE your time, COMMENT it from your account (with
   your own words if you like; plain times go under the day's pinned times thread), JOIN the
@@ -105,8 +109,10 @@ levels, medals, an Appwrite leaderboard and a hidden multiplayer mode. New for t
 
 - **Reddit integration (Devvit Web):** the post splash, the CSP-safe engine loader, the game ↔
   server bridge, the daily post scheduler and menu action, and the server's boards and streaks.
-- **One circuit a day:** Today's Circuit screen with a map of the track, a TODAY board, and the
-  results card with place, streak and countdown.
+- **A new circuit a day:** a track generator (`tools/daily_tracks.gd`) that made two years of
+  daily circuits in seven difficulty tiers, each checked by the track tests and lapped by a bot;
+  Today's Circuit screen with a map of the track; TODAY and WEEK boards; and the results card
+  with place, streak and countdown.
 - **Phones:** portrait layouts for every screen and the twin thumb-pad controls.
 - **Tracks:** a new track builder (smooth edges that cannot fold), seven circuits (five
   redesigned and grown by half, two new) with rising difficulty and hairpins, one per weekday,

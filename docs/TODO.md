@@ -24,6 +24,14 @@ Tick items off here as they land; the CHANGELOG has the details.
 - [x] **Daily maps** (2026-11-20, the user's direction): seven maps, one per weekday, Monday the
       easiest; every map ~50% longer with new corners; ranked races are one lap; a casual mode
       plays any map for three laps with no wall-hit limit.
+- [x] **A new circuit every day** (2026-11-27, the user: "no repeats", seven difficulty levels in
+      increasing order through the week): `tools/daily_tracks.gd` generated 735 days (to Nov
+      2028), each checked and lapped by a bot; WEEK championship (F1 points from each day's top
+      10) replaced OVERALL and the level boards on Reddit.
+- [ ] Before Nov 2028: run the generator again for more days (README, "The daily circuits").
+- [x] Casual car speed EASY / MEDIUM / HARD (2026-11-27, casual only, no board).
+- [ ] The user tries the casual speeds, then decides whether speed classes come to ranked (own
+      TODAY / WEEK boards per speed; no points multiplier) or stay casual-only.
 - [ ] Medal times calibrated from real laps on every level (one-lap targets come from a bot).
 
 ## 3. UX and polish
@@ -106,6 +114,6 @@ Tick items off here as they land; the CHANGELOG has the details.
 - [ ] **Unlock moment:** when a new level opens, its padlock pops off and the card shines.
 - [ ] **Ghost car:** a see-through copy of your best lap races beside you (the biggest one).
 - [x] Phone layout, twin thumb pads, key-cap control hints, mute button on every screen.
-- [x] Reddit server: per-level boards, OVERALL board (sum of best times, lowest first), daily
-      board, streaks.
+- [x] Reddit server: daily board, streaks; per-level boards and OVERALL (sum of best times)
+      until 2026-11-27, when the WEEK championship replaced them.
 - [x] Handling: grip up and a traction pull, so the car stops drifting into walls.

@@ -4,10 +4,10 @@ extends Node
 ## to whichever backend is present:
 ##
 ##  - **Reddit** (the game inside a Reddit post, via the `Reddit` autoload): the
-##    Devvit server keeps a board per level, an OVERALL board, which adds up
-##    each player's best time on every level and ranks the lowest total first,
-##    and a DAY board for the day's circuit. Players are their Reddit usernames,
-##    and rows carry their snoovatar URL when they have one.
+##    Devvit server keeps a DAY board (fastest on the day's circuit) and the
+##    WEEK championship (each day's top 10 score 25-18-15-12-10-8-6-4-2-1
+##    points, Monday to Sunday; most points first). Players are their Reddit
+##    usernames, and rows carry their snoovatar URL when they have one.
 ##    A finished race's answer (place today, streak, countdown) goes out on
 ##    `run_recorded` for the results card.
 ##  - **Appwrite** (everywhere else, if its IDs below are filled in): a tiny REST
@@ -34,8 +34,8 @@ signal run_recorded(info: Dictionary)
 ## `error` is "" on success, else a sentence to show the player.
 signal flair_changed(on: bool, error: String)
 
-## Board id for "all maps combined". Only the Reddit backend has it.
-const OVERALL := -1
+## Board id for the week's championship (points). Only the Reddit backend has it.
+const WEEK := -1
 ## Board id for the day's circuit (fastest today). Only the Reddit backend has it.
 const DAY := -2
 
@@ -53,8 +53,9 @@ const COLLECTION_ID := ""   # the "scores" collection ID
 # server-side ordering query is ignored by a given Appwrite version.
 const FETCH_LIMIT := 100
 
-## About the board last loaded: { players, me_rank, me_time_ms, maps_done,
-## maps_total }. `me_rank` is 0 when the player is not on it. Reddit only.
+## About the board last loaded: { players, me_rank, me_time_ms, me_points,
+## week_done, week_total }. `me_rank` is 0 when the player is not on it.
+## Reddit only.
 var last_info: Dictionary = {}
 
 var _http_fetch: HTTPRequest
@@ -75,8 +76,8 @@ func configured() -> bool:
 	return Reddit.is_available() or _appwrite_configured()
 
 
-## True when there is an OVERALL board to show.
-func has_overall() -> bool:
+## True when there are the WEEK and DAY boards to show (inside a Reddit post).
+func has_week() -> bool:
 	return Reddit.is_available()
 
 
@@ -177,20 +178,17 @@ func _on_submit_done(_result: int, code: int, _h: PackedStringArray, _body: Pack
 
 # --- Fetch -----------------------------------------------------------------
 
-## Loads the ranked top times for `level` (a permanent level id, OVERALL or
-## DAY); emits scores_loaded(level, rows) where each row is { name, level,
-## time_ms, avatar }, fastest first and trimmed to `limit`. For OVERALL,
-## `time_ms` is the total. `avatar` is the player's snoovatar URL on Reddit
-## ("" when they have none, and always "" on Appwrite).
+## Loads the ranked top times for `level` (a permanent level id, or on Reddit
+## WEEK or DAY); emits scores_loaded(level, rows) where each row is { name,
+## level, time_ms, points, avatar }, best first and trimmed to `limit`. On
+## WEEK, `points` ranks them (time_ms is 0); elsewhere points is 0. `avatar`
+## is the player's snoovatar URL on Reddit ("" when they have none, and always
+## "" on Appwrite).
 func fetch_top(level: int, limit: int = 25) -> void:
 	_last_level = level
 	last_info = {}
 	if Reddit.is_available():
-		var path := "/api/leaderboard?board=overall&limit=%d" % limit
-		if level == DAY:
-			path = "/api/leaderboard?board=day&limit=%d" % limit
-		elif level != OVERALL:
-			path = "/api/leaderboard?board=level&level=%d&limit=%d" % [level, limit]
+		var path := "/api/leaderboard?board=%s&limit=%d" % ["day" if level == DAY else "week", limit]
 		Reddit.request("GET", path, {}, func(result: Variant) -> void: _on_reddit_board(level, result))
 		return
 	if not _appwrite_configured() or level < 0:
@@ -224,6 +222,7 @@ func _on_reddit_board(level: int, result: Variant) -> void:
 			"name": String(entry.get("name", "?")),
 			"level": level,
 			"time_ms": int(entry.get("timeMs", 0)),
+			"points": int(entry.get("points", 0)),
 			"avatar": avatar if avatar is String else "",
 		})
 	var me: Variant = result.get("me")
@@ -231,8 +230,9 @@ func _on_reddit_board(level: int, result: Variant) -> void:
 		"players": int(result.get("players", rows.size())),
 		"me_rank": int(me.get("rank", 0)) if me is Dictionary else 0,
 		"me_time_ms": int(me.get("timeMs", 0)) if me is Dictionary else 0,
-		"maps_done": int(result.get("mapsDone", 0)),
-		"maps_total": int(result.get("mapsTotal", 0)),
+		"me_points": int(me.get("points", 0)) if me is Dictionary else 0,
+		"week_done": int(result.get("weekDone", 0)),
+		"week_total": int(result.get("weekTotal", 7)),
 	}
 	scores_loaded.emit(level, rows)
 
@@ -254,6 +254,7 @@ func _on_fetch_done(_result: int, code: int, _h: PackedStringArray, body: Packed
 			"name": String(doc.get("name", "Player")),
 			"level": int(doc.get("level", 0)),
 			"time_ms": int(doc.get("time_ms", 0)),
+			"points": 0,
 			"avatar": "",
 		})
 	rows.sort_custom(func(a, b): return a["time_ms"] < b["time_ms"])

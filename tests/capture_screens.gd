@@ -118,17 +118,19 @@ func _ram(level: int, fraction: float) -> void:
 func _fake_server(_method: String, path: String, _body: Dictionary, done: Callable) -> void:
 	var names := ["apex_hunter", "crabwalk", "local_driver", "late_braker", "four_by_four",
 		"pivot_king", "sideways_sam", "gate_keeper"]
-	var overall := path.contains("board=overall")
+	var week := path.contains("board=week")
+	var points := [68, 61, 55, 43, 40, 31, 26, 18]
 	var top: Array = []
 	for i in names.size():
-		var base := 301000 if overall else 58420
-		var row := {"rank": i + 1, "name": names[i], "timeMs": base + i * (9130 if overall else 2470)}
+		var row := {"rank": i + 1, "name": names[i], "timeMs": 0 if week else 41420 + i * 1470}
+		if week:
+			row["points"] = points[i]
 		if FAKE_AVATARS.has(names[i]):
 			row["avatar"] = "https://i.redd.it/snoovatar/avatars/%s.png" % names[i]
 		top.append(row)
 	done.call({
-		"players": 132, "mapsDone": 5, "mapsTotal": 5, "top": top,
-		"me": {"rank": 3, "name": "local_driver", "timeMs": int(top[2]["timeMs"])},
+		"kind": "week" if week else "day", "players": 132, "weekDone": 4, "weekTotal": 7, "top": top,
+		"me": top[2],
 	})
 
 
@@ -186,13 +188,13 @@ func _menus(prefix: String) -> void:
 	var reddit = root.get_node("/root/Reddit")
 	reddit.transport = _fake_server
 	reddit.avatar_transport = _fake_avatar
-	reddit.apply_init({"username": "local_driver", "day": 4, "levelId": _game.level_id(3),
+	reddit.apply_init({"username": "local_driver", "day": 4, "levelId": _game.DAILY_ID_BASE + 4,
 		"avatar": "https://i.redd.it/snoovatar/avatars/local_driver.png", "subreddit": "fourwd"})
 	change_scene_to_file("res://scenes/LevelSelect.tscn")   # Reddit: today's circuit only
 	await _frames(6)
 	await _shot(prefix + "-todays-circuit")
 	# Reddit's results card, filled by hand: finishing a race would write the save.
-	await _race(3, 5)
+	await _race(_game.DAILY_SLOT, 5)
 	var hud = current_scene.get_node("HUD")
 	current_scene._touch.set_enabled(false)   # as a real finish does
 	hud.show_results(42.18, "silver", 42.18, 42.18, false, 1)   # a ranked race: one lap
@@ -216,6 +218,7 @@ func _run() -> void:
 	_layout = root.get_node("/root/Layout")
 	_game = root.get_node("/root/Game")
 	_game.auto_pause = false   # this hidden window's focus comes and goes; no player here
+	_game.casual_speed = _game.SPEED_MEDIUM   # casual at the maps' own speed, whatever the save picked
 	_builder = load("res://scripts/track_builder.gd")
 
 	# ---- Phone (2x), touch ----

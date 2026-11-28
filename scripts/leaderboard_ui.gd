@@ -2,11 +2,11 @@ extends Control
 ## Online leaderboard screen (via the Leaderboard autoload). Pick a board, see
 ## the ranked times.
 ##
-## Inside a Reddit post the first board is OVERALL: every player's best time on
-## all the levels added up, lowest total on top; then TODAY (fastest on the
-## day's circuit; the results card's Leaderboard button opens here); then one
-## board per level. The player is their Reddit account, and each row shows the
-## player's snoovatar (`AvatarBadge`; their initial when they have none).
+## Inside a Reddit post the boards are WEEK, the week's championship (each
+## day's top 10 score points, Monday's circuit to Sunday's; most points on top),
+## then TODAY (fastest on the day's circuit; the results card's Leaderboard
+## button opens here). The player is their Reddit account, and each row shows
+## the player's snoovatar (`AvatarBadge`; their initial when they have none).
 ## Elsewhere (Appwrite) there is one board per level, initials only, and a box
 ## to type a display name.
 ##
@@ -20,9 +20,9 @@ const WIDE_WIDTH := 560.0
 const ROWS := 25
 const AVATAR_PX := 30.0
 
-const OVERALL_SLOT := -1
+const WEEK_SLOT := -1
 const DAY_SLOT := -2
-var _boards: Array[int] = []    # level slots, or OVERALL_SLOT / DAY_SLOT
+var _boards: Array[int] = []    # level slots, or WEEK_SLOT / DAY_SLOT
 var _board: int = 0             # index into _boards
 var _rows_box: VBoxContainer
 var _scroll: ScrollContainer
@@ -37,8 +37,8 @@ func _ready() -> void:
 	Leaderboard.request_failed.connect(_on_request_failed)
 	Reddit.init_loaded.connect(_rebuild)   # the username can arrive after the screen opens
 	Layout.changed.connect(_rebuild)
-	if Leaderboard.open_on_day and Leaderboard.has_overall():
-		_board = 1   # TODAY sits right after OVERALL (see _build)
+	if Leaderboard.open_on_day and Leaderboard.has_week():
+		_board = 1   # TODAY sits right after WEEK (see _build)
 	Leaderboard.open_on_day = false
 	_build()
 
@@ -55,11 +55,12 @@ func _build() -> void:
 	var width := Layout.PORTRAIT_CONTENT_WIDTH if narrow else WIDE_WIDTH
 
 	_boards.clear()
-	if Leaderboard.has_overall():
-		_boards.append(OVERALL_SLOT)
+	if Leaderboard.has_week():
+		_boards.append(WEEK_SLOT)
 		_boards.append(DAY_SLOT)
-	for i in Game.level_count():
-		_boards.append(i)
+	else:
+		for i in Game.level_count():
+			_boards.append(i)
 	_board = clampi(_board, 0, _boards.size() - 1)
 
 	HudStyle.add_backdrop(self)
@@ -201,8 +202,8 @@ func _btn(parent: Node, text: String, variation := "") -> Button:
 	return b
 
 
-func _is_overall(at: int) -> bool:
-	return _boards[at] == OVERALL_SLOT
+func _is_week(at: int) -> bool:
+	return _boards[at] == WEEK_SLOT
 
 
 func _is_day(at: int) -> bool:
@@ -210,8 +211,8 @@ func _is_day(at: int) -> bool:
 
 
 func _board_title(at: int) -> String:
-	if _is_overall(at):
-		return "OVERALL"
+	if _is_week(at):
+		return "WEEK"
 	if _is_day(at):
 		return "TODAY"
 	return String(Game.get_level(_boards[at])["name"]).to_upper()
@@ -219,8 +220,8 @@ func _board_title(at: int) -> String:
 
 ## The id the Leaderboard autoload knows this board by.
 func _board_id(at: int) -> int:
-	if _is_overall(at):
-		return Leaderboard.OVERALL
+	if _is_week(at):
+		return Leaderboard.WEEK
 	if _is_day(at):
 		return Leaderboard.DAY
 	return Game.level_id(_boards[at])
@@ -247,7 +248,9 @@ func _on_scores_loaded(level: int, rows: Array) -> void:
 	_status.text = _summary(rows.size())
 	var rank := 1
 	for r in rows:
-		_add_row(rank, String(r["name"]), int(r["time_ms"]), String(r.get("avatar", "")))
+		var score := "%d PTS" % int(r.get("points", 0)) if _is_week(_board) \
+			else Game.format_time(int(r["time_ms"]) / 1000.0)
+		_add_row(rank, String(r["name"]), score, String(r.get("avatar", "")))
 		rank += 1
 	_reveal_rows()
 
@@ -285,18 +288,23 @@ func _reveal_rows() -> void:
 func _summary(shown: int) -> String:
 	var info := Leaderboard.last_info
 	var text := ""
-	if _is_overall(_board):
-		text = "Best times on all %d maps, added up. Lowest total wins." % Game.level_count()
-		var done := int(info.get("maps_done", 0))
-		var total := int(info.get("maps_total", Game.level_count()))
-		if Reddit.username != "" and done < total:
-			text += "\nYou have %d of %d maps. Finish them all to rank." % [done, total]
+	if _is_week(_board):
+		text = "This week, Monday to Sunday: each day's top 10 score 25-18-15-12-10-8-6-4-2-1."
+		if Reddit.username != "":
+			var done := [int(info.get("week_done", 0)), int(info.get("week_total", 7))]
+			if int(info.get("me_rank", 0)) > 0:
+				text += "\nYou are #%d of %d: %d PTS, %d of %d circuits." % [
+					int(info["me_rank"]), int(info.get("players", shown)), int(info.get("me_points", 0)), done[0], done[1]]
+			else:
+				text += "\nYou: 0 PTS so far, %d of %d circuits. A top 10 finish scores." % done
+		return text
 	elif shown == 0:
 		text = "No times yet — be the first to set one!"
 	elif _is_day(_board):
 		var idx := Game.daily_index()
 		var level_name := String(Game.get_level(idx)["name"]) if idx >= 0 else "today's circuit"
-		text = "Fastest on %s %s. Top %d shown." % [level_name, "today" if Reddit.is_today else "that day", shown]
+		text = "Fastest on %s %s. Top %d shown; the top 10 score WEEK points." % [
+			level_name, "today" if Reddit.is_today else "that day", shown]
 	else:
 		text = "Best time on this map. Top %d shown." % shown
 	if int(info.get("me_rank", 0)) > 0:
@@ -318,8 +326,9 @@ func _clear_rows() -> void:
 
 
 ## One ranked line: a badge (medal colours for the top three), the player's
-## avatar, the name, the time. The player's own line is picked out in red-orange.
-func _add_row(rank: int, who: String, time_ms: int, avatar_url := "") -> void:
+## avatar, the name, the time (or WEEK points). The player's own line is picked
+## out in red-orange.
+func _add_row(rank: int, who: String, score: String, avatar_url := "") -> void:
 	var mine := Reddit.username != "" and who == Reddit.username
 	var line := PanelContainer.new()
 	var back := HudStyle.pill(Color(Palette.SURFACE_INSET, 1.0 if rank % 2 == 1 else 0.0), 10)
@@ -367,7 +376,7 @@ func _add_row(rank: int, who: String, time_ms: int, avatar_url := "") -> void:
 	row.add_child(name_lbl)
 
 	var time_lbl := Label.new()
-	time_lbl.text = Game.format_time(time_ms / 1000.0)
+	time_lbl.text = score
 	time_lbl.custom_minimum_size = Vector2(96, 0)
 	time_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(time_lbl)

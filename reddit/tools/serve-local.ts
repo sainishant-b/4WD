@@ -19,7 +19,7 @@ import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type AvatarLookup, avatarsFor, withAvatars } from '../src/server/avatars.ts';
-import { LEVEL_IDS, dayOf, getInit, getLeaderboard, levelOfDay, submitRun } from '../src/server/daily.ts';
+import { dayOf, getInit, getLeaderboard, levelOfDay, submitRun, weekDays } from '../src/server/daily.ts';
 import { type Flair, type FlairSink, refreshStreakFlair, setStreakFlair } from '../src/server/flair.ts';
 import { MemoryStore } from '../src/server/memory-store.ts';
 import { commentBody, markJoined, scoreLine, takeCommentSlot } from '../src/server/social.ts';
@@ -73,19 +73,20 @@ const localFlair: FlairSink = {
   },
 };
 
-// A few rivals so the boards are not empty on first load. Two of them have a
-// time on every level (so they rank overall); the third is one level short.
+// A few rivals so the boards are not empty on first load: times on each of
+// this week's circuits so far (so the WEEK championship has points), one of
+// them skipping every other day.
 const now0 = Date.now();
 const today = dayOf(now0);
 const rivals: [string, number, number][] = [
-  ['apex_hunter', 29_420, LEVEL_IDS.length],
-  ['crabwalk', 31_930, LEVEL_IDS.length],
-  ['late_braker', 34_105, LEVEL_IDS.length - 1],
+  ['apex_hunter', 36_420, 1],
+  ['crabwalk', 38_930, 1],
+  ['late_braker', 41_105, 2],
 ];
-for (const [name, base, levels] of rivals) {
-  for (const [i, levelId] of LEVEL_IDS.slice(0, levels).entries()) {
-    const day = levelId === levelOfDay(today) ? today : today - 400;   // an old day: no day board entry
-    await submitRun(store, day, name, levelId, base + i * 3_870, now0);
+for (const [name, base, every] of rivals) {
+  for (const [i, day] of weekDays(today).entries()) {
+    if (day > today || i % every !== 0) continue;
+    await submitRun(store, day, name, levelOfDay(day), base + i * 1_870, now0);
   }
 }
 
@@ -154,8 +155,7 @@ ${text}`);
   }
   if (path === '/api/leaderboard' && request.method === 'GET') {
     const board = await getLeaderboard(
-      store, day, username, query.get('board') ?? 'day', Number(query.get('level')),
-      Number(query.get('limit')) || undefined,
+      store, day, username, query.get('board') ?? 'day', Number(query.get('limit')) || undefined,
     );
     return withAvatars(store, localAvatar, board, isLocalAvatar);
   }

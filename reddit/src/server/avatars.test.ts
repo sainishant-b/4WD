@@ -21,7 +21,7 @@ function fakeLookup(avatars: Record<string, string | Error>) {
 }
 
 const board = (names: string[], me: string | null): Board => ({
-  kind: 'level',
+  kind: 'day',
   levelId: 2,
   players: names.length,
   top: names.map((name, i) => ({ rank: i + 1, name, timeMs: 60_000 + i })),

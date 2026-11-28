@@ -1,9 +1,9 @@
 extends Control
 ## Picks the circuit to race, in the mode `Game.casual` says.
 ##
-## Ranked inside a Reddit post it is "Today's circuit": the one featured level
-## of the day (Monday's is the easiest, Sunday's the hardest), drawn as a
-## diagram, with its top speed, your best, its medal times, a big DRIVE button,
+## Ranked inside a Reddit post it is "Today's circuit": the day's generated
+## circuit (`Game.DAILY_SLOT`; difficulty 1 on Mondays up to 7 on Sundays),
+## drawn as a diagram, with its top speed, your best, its medal times, a big DRIVE button,
 ## and Back, How to Play and Casual under it. It is the first screen a Reddit
 ## player sees (main_menu.gd sends them here), so the race is one tap away.
 ##
@@ -11,8 +11,10 @@ extends Control
 ## (raised cream tiles with a colour bar along the top). Ranked: the bar is the
 ## medal's colour, gold while unraced, grey while locked; unlocked ones show best
 ## time + medal, locked ones are faded and say what to finish first. Casual:
-## every map is open and shows its casual best. Four columns on a desktop
-## window, two on a portrait phone.
+## every map is open and shows its casual best, and a SPEED row above the cards
+## picks the car's speed (EASY / MEDIUM / HARD; the cards then show that speed's
+## top speed and bests). Four columns on a desktop window, two on a portrait
+## phone.
 ##
 ## `_build()` runs again when `Layout` flips, and on Reddit when the day's data
 ## arrives (it can land after the engine has started).
@@ -58,10 +60,21 @@ func _build() -> void:
 	rules.offset_top = title.offset_bottom - 4.0
 	rules.offset_bottom = rules.offset_top + 24.0
 	add_child(rules)
+	var top := rules.offset_bottom
+
+	if Game.casual:
+		var picker := CenterContainer.new()
+		picker.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+		picker.offset_top = top + (8.0 if narrow else 10.0)
+		picker.offset_bottom = picker.offset_top + 42.0
+		picker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		picker.add_child(_speed_picker(narrow))
+		add_child(picker)
+		top = picker.offset_bottom
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	center.offset_top = rules.offset_bottom
+	center.offset_top = top
 	center.offset_bottom = -72.0   # clear of Back
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
@@ -90,6 +103,30 @@ func _add_back() -> void:
 	back.offset_bottom = -24.0
 	back.pressed.connect(func(): Game.goto_menu())
 	add_child(back)
+
+
+## Casual's car speed: SPEED, then EASY / MEDIUM / HARD side by side, the
+## picked one gold. A press saves it and redraws the screen (the cards show
+## that speed's top speeds and bests).
+func _speed_picker(narrow: bool) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var cap := _line("SPEED", 14 if narrow else 16, Palette.TEXT_LIGHT)
+	cap.custom_minimum_size = Vector2(0 if narrow else 70, 0)
+	row.add_child(cap)
+	for s in Game.SPEED_NAMES.size():
+		var b := Button.new()
+		b.text = String(Game.SPEED_NAMES[s])
+		b.theme_type_variation = "" if s == Game.casual_speed else "ButtonGhost"
+		b.custom_minimum_size = Vector2(96 if narrow else 118, 42)
+		b.add_theme_font_size_override("font_size", 15 if narrow else 16)
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(func() -> void:
+			if s != Game.casual_speed:
+				Game.set_casual_speed(s)
+				_rebuild.call_deferred())
+		row.add_child(b)
+	return row
 
 
 ## Reddit: today's one circuit. A tilted DAY tag and the title, then a cream
@@ -198,6 +235,8 @@ func _daily_details(idx: int, lv: Dictionary, narrow: bool) -> VBoxContainer:
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(names)
 	var kicker := _line("%s CIRCUIT" % Game.weekday_of(idx), 12, Palette.TEXT_MUTED)
+	if lv.has("tier"):
+		kicker.text = "%s · DIFFICULTY %d/7" % [Game.weekday_of(idx), int(lv["tier"])]
 	kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	names.add_child(kicker)
 	var level_name := _line(String(lv["name"]).to_upper(), 32 if narrow else 36, Palette.TEXT)
@@ -374,7 +413,7 @@ func _make_card(idx: int, narrow: bool) -> Button:
 	card.add_child(box)
 
 	box.add_child(_line(String(lv["name"]).to_upper(), 20 if narrow else 22, Palette.TEXT if open else Palette.TEXT_DIM))
-	box.add_child(_line("%s · TOP SPEED %d" % [Game.weekday_of(idx).left(3), int(lv["max_speed"])],
+	box.add_child(_line("%s · TOP SPEED %d" % [Game.weekday_of(idx).left(3), roundi(float(lv["max_speed"]) * Game.speed_factor())],
 		11 if narrow else 12, Palette.TEXT_MUTED if open else Palette.TEXT_DIM))
 	if not open:
 		box.add_child(_line("LOCKED", 13, Palette.TEXT_DIM))

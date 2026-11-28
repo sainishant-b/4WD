@@ -1,20 +1,23 @@
-// Daily Circuit rules: which day a moment belongs to, which level is that
-// day's circuit (one per weekday, Monday the easiest), the three leaderboards
-// (day, per level, overall) and each player's streak. Every time on them is a
-// ranked race: ONE lap (the game's casual 3-lap races are never sent).
+// Daily Circuit rules: which day a moment belongs to, which circuit is that
+// day's (a new generated one every day, its difficulty set by the weekday:
+// Monday the easiest, Sunday the hardest), the two leaderboards (the day's
+// times, and the week's championship) and each player's streak. Every time on
+// them is a ranked race: ONE lap (the game's casual 3-lap races are never sent).
 //
 // No Devvit imports here on purpose: everything takes a `Store`, which Devvit's
 // redis client satisfies in production and tools/serve-local.ts fakes in memory.
 
 import type {
   Board,
-  BoardKind,
+  CircuitShape,
   InitResponse,
   LeaderboardResponse,
   Row,
   RunResponse,
   Streak,
 } from '../shared/api.ts';
+import { circuitShape } from './circuit-shape.ts';
+import { DAILY_TRACKS } from './daily-tracks.ts';
 
 /** The subset of Devvit's redis client this module uses. */
 export interface Store {
@@ -41,12 +44,20 @@ const DAY_MS = 86_400_000;
 /** Daily Circuit #1 is this UTC date (a Monday). Days roll over at 00:00 UTC. */
 const FIRST_DAY_UTC = Date.UTC(2026, 10, 16);
 
+const WEEKDAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'] as const;
+
 /**
- * The game's levels by permanent id, in level order: Monday's circuit (the
- * easiest) first, Sunday's (the hardest) last. Must match `LEVELS[i].id` in
- * scripts/game_data.gd: the game reports a finished race by this id.
+ * The seven hand-made levels by permanent id, Monday's first. Must match
+ * `LEVELS[i].id` in scripts/game_data.gd. Since the generated circuits
+ * (2026-11-27) they are only a day's circuit past the last generated day.
  */
 export const LEVEL_IDS: readonly number[] = [17, 18, 19, 20, 21, 22, 23];
+
+/** A generated circuit's permanent id is this plus its day (game_data.gd DAILY_ID_BASE). */
+export const DAILY_ID_BASE = 1000;
+
+/** The week's championship: points for places 1..10 on a day's board. */
+export const WEEK_POINTS: readonly number[] = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
 
 /** Rows returned when the caller does not ask for a number. */
 export const TOP_COUNT = 10;
@@ -87,13 +98,45 @@ export function weekdayOf(day: number): number {
   return (new Date(FIRST_DAY_UTC + (day - 1) * DAY_MS).getUTCDay() + 6) % 7;
 }
 
-/** The level that is `day`'s circuit: one per weekday, Monday's the easiest. */
+/** True when `day` has a generated circuit (tools/daily_tracks.gd made them). */
+export function hasDailyTrack(day: number): boolean {
+  return Number.isInteger(day) && day >= 1 && day <= DAILY_TRACKS.length;
+}
+
+/**
+ * The permanent id of `day`'s circuit: its generated circuit, or past the last
+ * of those the hand-made level for its weekday (Monday's the easiest).
+ */
 export function levelOfDay(day: number): number {
+  if (hasDailyTrack(day)) return DAILY_ID_BASE + day;
   return LEVEL_IDS[weekdayOf(day) % LEVEL_IDS.length] as number;
 }
 
-export function isLevelId(value: unknown): value is number {
-  return typeof value === 'number' && LEVEL_IDS.includes(value);
+/** `day`'s generated circuit's outline for the splash, or null. */
+export function circuitOfDay(day: number): CircuitShape | null {
+  if (!hasDailyTrack(day)) return null;
+  const [tier, topSpeed, roadWidth, waypoints] = DAILY_TRACKS[day - 1] as (typeof DAILY_TRACKS)[number];
+  return circuitShape({
+    id: DAILY_ID_BASE + day,
+    name: `Circuit #${day}`,
+    laps: 1,
+    weekday: WEEKDAYS[(tier - 1) % 7] as string,
+    tier,
+    topSpeed,
+    roadWidth,
+    waypoints,
+  });
+}
+
+/** The week `day` belongs to: 0 for days 1-7 (a Monday to a Sunday), and so on. */
+export function weekOf(day: number): number {
+  return Math.floor((day - 1) / 7);
+}
+
+/** The days of `day`'s week, Monday's first. */
+export function weekDays(day: number): number[] {
+  const monday = weekOf(day) * 7 + 1;
+  return [0, 1, 2, 3, 4, 5, 6].map((k) => monday + k);
 }
 
 export function postTitle(day: number): string {
@@ -116,68 +159,85 @@ export function dayFromPostData(postData: unknown, nowMs: number): number {
 
 // Sorted sets, member = username, score = time in ms (lowest ranks first).
 // The keys carry a tag so older times never mix with these: `1lap` from
-// 2026-11-20 (before, races were three laps on smaller tracks, ids 1, 2, 3, 8,
-// 9), then `wide` from 2026-11-22 (roads 30% wider, cars 20% slower, boost
-// pads; ids 10-16 became 17-23), then `grip` from 2026-11-23 (the steering fix:
-// a turn no longer adds speed, so every lap got slower; the tracks and ids
-// stayed, so the level boards take the tag too), then `auto` from 2026-11-25
-// (the car drives itself and is 15% slower; no brake, drift or reverse, one
-// boost a press). A changed track still gets a new id; change the tag when the
-// car's speed changes for everyone.
-const BOARD_TAG = 'auto';
+// 2026-11-20 (before, races were three laps on smaller tracks), then `wide`
+// from 2026-11-22 (roads 30% wider, cars 20% slower, boost pads), then `grip`
+// from 2026-11-23 (the steering fix), then `auto` from 2026-11-25 (the car
+// drives itself), then `daily` from 2026-11-27 (a generated circuit every day;
+// the level and overall boards went, the week's championship came). Change the
+// tag when the circuits or the car's speed change for everyone.
+const BOARD_TAG = 'daily';
 const dayKey = (day: number) => `${BOARD_TAG}:board:${day}`;
-/** Best time ever on one level. */
-const levelKey = (levelId: number) => `${BOARD_TAG}:level:${levelId}`;
-/** Sum of a player's bests over every level; present only once they have them all. */
-const OVERALL_KEY = `${BOARD_TAG}:overall`;
 /** A player's streak, and their streak-flair choice (see flair.ts). */
 export const playerKey = (name: string) => `player:${name}`;
 /** Holds the post id once a day's post exists, so it is only created once. */
 export const dayPostKey = (day: number) => `daypost:${day}`;
 
-async function readBoard(
+function rowsLimit(limit: number): number {
+  return Math.max(1, Math.min(MAX_ROWS, Math.floor(limit) || TOP_COUNT));
+}
+
+async function readDayBoard(
   store: Store,
-  key: string,
-  kind: BoardKind,
-  levelId: number | null,
+  day: number,
   username: string | null,
   limit: number = TOP_COUNT,
 ): Promise<Board> {
-  const rows = Math.max(1, Math.min(MAX_ROWS, Math.floor(limit) || TOP_COUNT));
+  const key = dayKey(day);
   const [players, range] = await Promise.all([
     store.zCard(key),
-    store.zRange(key, 0, rows - 1, { by: 'rank' }),
+    store.zRange(key, 0, rowsLimit(limit) - 1, { by: 'rank' }),
   ]);
-  const top: Row[] = range.map((entry, i) => ({
-    rank: i + 1,
-    name: entry.member,
-    timeMs: entry.score,
-  }));
-
+  const top: Row[] = range.map((entry, i) => ({ rank: i + 1, name: entry.member, timeMs: entry.score }));
   let me: Row | null = null;
   if (username) {
-    const [score, rank] = await Promise.all([
-      store.zScore(key, username),
-      store.zRank(key, username),
-    ]);
-    if (score !== undefined && rank !== undefined) {
-      me = { rank: rank + 1, name: username, timeMs: score };
-    }
+    const [score, rank] = await Promise.all([store.zScore(key, username), store.zRank(key, username)]);
+    if (score !== undefined && rank !== undefined) me = { rank: rank + 1, name: username, timeMs: score };
   }
-  return { kind, levelId, players, top, me };
+  return { kind: 'day', levelId: levelOfDay(day), players, top, me };
 }
 
-const readDayBoard = (store: Store, day: number, username: string | null, limit?: number) =>
-  readBoard(store, dayKey(day), 'day', levelOfDay(day), username, limit);
-
-/** The player's best time on each level, in LEVEL_IDS order (undefined = none yet). */
-async function levelBests(store: Store, username: string): Promise<(number | undefined)[]> {
-  return Promise.all(LEVEL_IDS.map((id) => store.zScore(levelKey(id), username)));
+/**
+ * The championship of `day`'s week: every day of it (Monday to Sunday) gives
+ * its top 10 WEEK_POINTS by place. Most points first; then more wins; then by
+ * name. Live: today's places still move until the day ends. Everyone with
+ * points is ranked (at most 70 a week), so `me` is exact.
+ */
+async function readWeekBoard(
+  store: Store,
+  day: number,
+  username: string | null,
+  limit: number = TOP_COUNT,
+): Promise<Board> {
+  const tops = await Promise.all(
+    weekDays(day).map((d) => store.zRange(dayKey(d), 0, WEEK_POINTS.length - 1, { by: 'rank' })),
+  );
+  const tally = new Map<string, { points: number; wins: number }>();
+  for (const top of tops) {
+    top.forEach((entry, place) => {
+      const t = tally.get(entry.member) ?? { points: 0, wins: 0 };
+      t.points += WEEK_POINTS[place] as number;
+      if (place === 0) t.wins += 1;
+      tally.set(entry.member, t);
+    });
+  }
+  const standings = [...tally.entries()]
+    .sort(([an, a], [bn, b]) => b.points - a.points || b.wins - a.wins || (an < bn ? -1 : an > bn ? 1 : 0))
+    .map(([name, t], i): Row => ({ rank: i + 1, name, timeMs: 0, points: t.points }));
+  const me = username ? (standings.find((row) => row.name === username) ?? null) : null;
+  return {
+    kind: 'week',
+    levelId: null,
+    players: standings.length,
+    top: standings.slice(0, rowsLimit(limit)),
+    me,
+  };
 }
 
-async function mapsDoneOf(store: Store, username: string | null): Promise<number> {
+/** How many of `day`'s week's circuits the player has a time on. */
+async function weekDoneOf(store: Store, day: number, username: string | null): Promise<number> {
   if (!username) return 0;
-  return (await levelBests(store, username)).filter((best) => best !== undefined).length;
+  const scores = await Promise.all(weekDays(day).map((d) => store.zScore(dayKey(d), username)));
+  return scores.filter((s) => s !== undefined).length;
 }
 
 export type PlayerRecord = {
@@ -225,10 +285,10 @@ export async function getInit(
   nowMs: number,
 ): Promise<InitResponse> {
   const today = dayOf(nowMs);
-  const [board, streak, mapsDone, flairOn, joined] = await Promise.all([
+  const [board, streak, weekDone, flairOn, joined] = await Promise.all([
     readDayBoard(store, day, username),
     streakOf(store, username, today),
-    mapsDoneOf(store, username),
+    weekDoneOf(store, day, username),
     flairOnFor(store, username),
     joinedFor(store, username),
   ]);
@@ -238,14 +298,14 @@ export async function getInit(
     date: dateOf(day),
     isToday: day === today,
     levelId: levelOfDay(day),
-    levelIds: [...LEVEL_IDS],
+    today: circuitOfDay(day),
     username,
     avatar: null,   // filled in by the caller (avatars.ts needs Reddit's lookup)
     me: board.me,
     streak,
     players: board.players,
     top: board.top,
-    mapsDone,
+    weekDone,
     nextCircuitInMs: msUntilNextDay(nowMs),
     flairOn,
     joined,
@@ -253,28 +313,22 @@ export async function getInit(
   };
 }
 
-/**
- * One leaderboard. `levelId` is only read for kind `level`; an unknown level
- * (or kind) falls back to the overall board.
- */
+/** One leaderboard: `day` (this post's day's times) or `week` (anything else). */
 export async function getLeaderboard(
   store: Store,
   day: number,
   username: string | null,
   kind: unknown = 'day',
-  levelId: unknown = null,
   limit: number = TOP_COUNT,
 ): Promise<LeaderboardResponse> {
-  let board: Board;
-  if (kind === 'day') board = await readDayBoard(store, day, username, limit);
-  else if (kind === 'level' && isLevelId(levelId))
-    board = await readBoard(store, levelKey(levelId), 'level', levelId, username, limit);
-  else board = await readBoard(store, OVERALL_KEY, 'overall', null, username, limit);
+  const board = kind === 'day'
+    ? await readDayBoard(store, day, username, limit)
+    : await readWeekBoard(store, day, username, limit);
   return {
     ...board,
     day,
-    mapsDone: await mapsDoneOf(store, username),
-    mapsTotal: LEVEL_IDS.length,
+    weekDone: await weekDoneOf(store, day, username),
+    weekTotal: 7,
   };
 }
 
@@ -288,14 +342,11 @@ export function isValidTime(timeMs: unknown): timeMs is number {
 }
 
 /**
- * Records a finished race on `levelId`.
- *
- *  - The level board keeps the player's best time ever on that level.
- *  - The overall board holds the sum of their bests on every level, and only
- *    exists for them once they have a time on all of them.
- *  - If the level is `day`'s circuit, the day board takes the time too, and
- *    the streak advances on the first such finish of the current day only, so
- *    replaying an old post never extends it.
+ * Records a finished race on `levelId`, which must be `day`'s circuit (a
+ * Reddit post races only its day's). The day board keeps the player's best
+ * time; the streak advances on the first finish of the current day only, so
+ * replaying an old post never extends it. The week's championship is worked
+ * out from the day boards when read.
  */
 export async function submitRun(
   store: Store,
@@ -306,69 +357,52 @@ export async function submitRun(
   nowMs: number,
 ): Promise<RunResponse> {
   const today = dayOf(nowMs);
-  const valid = username !== null && username !== '' && isValidTime(timeMs) && isLevelId(levelId) && day <= today;
+  const valid =
+    username !== null && username !== '' && isValidTime(timeMs) && levelId === levelOfDay(day) && day <= today;
 
   let improved = false;
-  let countsForDay = false;
   let player: PlayerRecord | null = null;
 
   if (valid) {
     const name = username as string;
-    const level = levelId as number;
     const time = Math.round(timeMs as number);
-
-    const previous = await store.zScore(levelKey(level), name);
-    improved = previous === undefined || time < previous;
-    if (improved) await store.zAdd(levelKey(level), { member: name, score: time });
-
-    const bests = await levelBests(store, name);
-    if (bests.every((best) => best !== undefined)) {
-      const total = (bests as number[]).reduce((sum, best) => sum + best, 0);
-      await store.zAdd(OVERALL_KEY, { member: name, score: total });
+    const key = dayKey(day);
+    const dayBest = await store.zScore(key, name);
+    improved = dayBest === undefined || time < dayBest;
+    if (improved) {
+      await store.zAdd(key, { member: name, score: time });
+      await store.expire(key, RETENTION_SECONDS);
     }
-
-    countsForDay = level === levelOfDay(day);
     player = await readPlayer(store, name);
-    if (countsForDay) {
-      const key = dayKey(day);
-      const dayBest = await store.zScore(key, name);
-      if (dayBest === undefined || time < dayBest) {
-        await store.zAdd(key, { member: name, score: time });
-        await store.expire(key, RETENTION_SECONDS);
-      }
-      if (day === today && player.lastDay !== today) {
-        player.streak = player.lastDay === today - 1 ? player.streak + 1 : 1;
-        player.best = Math.max(player.best, player.streak);
-        player.lastDay = today;
-        await store.hSet(playerKey(name), {
-          streak: String(player.streak),
-          best: String(player.best),
-          lastDay: String(player.lastDay),
-        });
-      }
+    if (day === today && player.lastDay !== today) {
+      player.streak = player.lastDay === today - 1 ? player.streak + 1 : 1;
+      player.best = Math.max(player.best, player.streak);
+      player.lastDay = today;
+      await store.hSet(playerKey(name), {
+        streak: String(player.streak),
+        best: String(player.best),
+        lastDay: String(player.lastDay),
+      });
     }
     await store.expire(playerKey(name), RETENTION_SECONDS);
   }
 
-  const shownLevel = isLevelId(levelId) ? levelId : levelOfDay(day);
-  const [dayBoard, level, overall, mapsDone, streak] = await Promise.all([
+  const [dayBoard, week, weekDone, streak] = await Promise.all([
     readDayBoard(store, day, username),
-    readBoard(store, levelKey(shownLevel), 'level', shownLevel, username),
-    readBoard(store, OVERALL_KEY, 'overall', null, username),
-    mapsDoneOf(store, username),
+    readWeekBoard(store, day, username),
+    weekDoneOf(store, day, username),
     player ? Promise.resolve(visibleStreak(player, today)) : streakOf(store, username, today),
   ]);
   return {
     accepted: valid,
     improved,
-    countsForDay,
+    countsForDay: valid,
     me: dayBoard.me,
     streak,
     players: dayBoard.players,
     top: dayBoard.top,
-    level,
-    overall,
-    mapsDone,
+    week,
+    weekDone,
     nextCircuitInMs: msUntilNextDay(nowMs),
     flairOn: player ? player.flairOn : await flairOnFor(store, username),
   };

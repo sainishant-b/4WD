@@ -1,11 +1,16 @@
 // Types shared by the web view (src/client) and the Devvit server (src/server).
 // The Godot game reads the same JSON shapes through the page's fetch.
 
-/** One leaderboard line. `rank` is 1-based; `timeMs` is the ranked time. */
+/**
+ * One leaderboard line. `rank` is 1-based; `timeMs` is the ranked time on a
+ * `day` board; on the `week` board `points` is what ranks it (timeMs is 0).
+ */
 export type Row = {
   rank: number;
   name: string;
   timeMs: number;
+  /** Championship points this week (`week` boards only). */
+  points?: number;
   /**
    * The player's Reddit avatar (snoovatar) image URL. Only on leaderboard
    * rows (GET /api/leaderboard), and only when the player has one.
@@ -21,21 +26,47 @@ export type Streak = {
 
 /**
  * Which ranking a board holds:
- *  - `day`     best time on that day's circuit (one level a day),
- *  - `level`   best time ever on one level,
- *  - `overall` each player's best times on ALL levels added up; only players
- *              with a time on every level are ranked. Lowest total first.
+ *  - `day`   best time on that day's circuit (a new generated circuit a day),
+ *  - `week`  the week's championship (Monday's circuit to Sunday's): each
+ *            day's top 10 score 25-18-15-12-10-8-6-4-2-1 points; most points
+ *            first. Live: today's points can still change until 00:00 UTC.
  */
-export type BoardKind = 'day' | 'level' | 'overall';
+export type BoardKind = 'day' | 'week';
 
 export type Board = {
   kind: BoardKind;
-  /** The level's permanent id (the game's `LEVELS[i].id`); null for `overall`. */
+  /** The day's circuit's permanent id (`day`); null for `week`. */
   levelId: number | null;
   players: number;
   top: Row[];
   /** The viewer's own line, or null when logged out or not ranked on it. */
   me: Row | null;
+};
+
+/**
+ * A circuit's outline for the post's splash (the shape of the generated
+ * src/client/tracks.ts entries, plus the day's difficulty tier).
+ */
+export type CircuitShape = {
+  id: number;
+  name: string;
+  /** Laps in a ranked race. */
+  laps: number;
+  /** The weekday it is the circuit of, e.g. "MONDAY". */
+  weekday: string;
+  /** Difficulty, 1 (Monday, the easiest) .. 7 (Sunday, the hardest). */
+  tier: number;
+  topSpeed: number;
+  /** Road width, in the same units as the points. */
+  roadWidth: number;
+  /** Size of the box the points sit in (origin top-left, y down). */
+  width: number;
+  height: number;
+  /** The start/finish line's centre, and the direction of travel there. */
+  start: [number, number];
+  startDir: [number, number];
+  /** The closed centre line as x, y pairs. */
+  points: number[];
 };
 
 /** GET /api/init — everything the splash and the game need to start. */
@@ -48,10 +79,13 @@ export type InitResponse = {
   date: string;
   /** False when the post is an older circuit: still playable, no streak. */
   isToday: boolean;
-  /** The level (permanent id) that is this day's circuit. */
+  /**
+   * The permanent id of this day's circuit: 1000 + day for a generated one,
+   * else (a day past the generated ones) one of the seven hand-made levels.
+   */
   levelId: number;
-  /** Every level's permanent id, in the game's order. */
-  levelIds: number[];
+  /** This day's generated circuit's outline for the splash; null for a hand-made one. */
+  today: CircuitShape | null;
   /** Null when the viewer is logged out (can play, cannot rank). */
   username: string | null;
   /** The viewer's Reddit avatar (snoovatar) image URL; null when logged out or they have none. */
@@ -62,8 +96,8 @@ export type InitResponse = {
   /** Players and top times on this day's board. */
   players: number;
   top: Row[];
-  /** How many levels the viewer has a time on; all of them = ranked overall. */
-  mapsDone: number;
+  /** How many of this week's circuits the viewer has a time on (of 7). */
+  weekDone: number;
   /** Milliseconds until the next Daily Circuit starts (00:00 UTC), as of the response. */
   nextCircuitInMs: number;
   /** True when the viewer has opted in to showing their streak as user flair. */
@@ -76,7 +110,7 @@ export type InitResponse = {
 
 /** POST /api/run — report a finished race. */
 export type RunRequest = {
-  /** Permanent id of the level that was raced. */
+  /** Permanent id of the circuit raced: it must be the post's day's circuit. */
   levelId: number;
   timeMs: number;
 };
@@ -84,18 +118,18 @@ export type RunRequest = {
 export type RunResponse = {
   /** False when logged out or the run failed validation; nothing was stored. */
   accepted: boolean;
-  /** True when this run beat the player's previous best on that level. */
+  /** True when this run beat the player's previous best on this day's circuit. */
   improved: boolean;
-  /** True when the level was this day's circuit, so the day board and streak moved. */
+  /** True when the run was on this day's circuit, so the day board and streak moved. */
   countsForDay: boolean;
   /** The viewer's line on this day's board. */
   me: Row | null;
   streak: Streak;
   players: number;
   top: Row[];
-  level: Board;
-  overall: Board;
-  mapsDone: number;
+  /** The week's championship standings after this run. */
+  week: Board;
+  weekDone: number;
   /** Milliseconds until the next Daily Circuit starts (00:00 UTC), as of the response. */
   nextCircuitInMs: number;
   /** True when the viewer has opted in to showing their streak as user flair. */
@@ -148,9 +182,11 @@ export type JoinResponse = {
   error?: string;
 };
 
-/** GET /api/leaderboard?board=overall|level|day[&level=<id>][&limit=<n>] */
+/** GET /api/leaderboard?board=week|day[&limit=<n>] */
 export type LeaderboardResponse = Board & {
   day: number;
-  mapsDone: number;
-  mapsTotal: number;
+  /** How many of this week's circuits the viewer has a time on ... */
+  weekDone: number;
+  /** ... of how many (7: Monday to Sunday). */
+  weekTotal: number;
 };

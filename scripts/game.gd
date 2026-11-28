@@ -5,8 +5,9 @@ extends Node2D
 ##
 ## The mode comes from `Game.casual` (see game_data.gd): a ranked race is ONE
 ## lap with the wall-hit limit, and its time is recorded, medalled and sent
-## to the leaderboard; a casual race is THREE laps with no wall-hit limit, and
-## only its time is kept, as a casual personal best.
+## to the leaderboard; a casual race is THREE laps with no wall-hit limit, at
+## the car speed picked on the casual screen (`Game.speed_factor()`), and only
+## its time is kept, as a casual personal best for that speed.
 ##
 ## Wall-hit limit (ranked): every new touch of a track wall is counted across
 ## the race. The first four get a warning; the fifth (`MAX_WALL_TOUCHES`) ends
@@ -89,11 +90,11 @@ func _ready() -> void:
 	_hud.set_track(_built["centerline"], _built["gate_points"])   # the mini map
 	_set_active(_next_index)
 	_hud.ui_action.connect(_on_ui_action)
-	_hud.set_level_name(String(_lv["name"]) + (" · CASUAL" if _casual else ""))
+	_hud.set_level_name(String(_lv["name"]) + (" · " + Game.speed_name() if _casual else ""))
 	_hud.set_lap(1, _laps)
 	_hud.set_best(Game.casual_best(_level_idx) if _casual else Game.best_time(_level_idx))
 	_hud.set_best_lap(Game.casual_best_lap(_level_idx) if _casual else Game.best_lap(_level_idx))
-	_hud.set_speed_max(_lv["max_speed"])
+	_hud.set_speed_max(_lv["max_speed"] * (Game.speed_factor() if _casual else 1.0))
 	_hud.set_wall_touches(0, 0 if Net.is_multiplayer or _casual else MAX_WALL_TOUCHES)
 	_hud.show_countdown("3")
 	if not Net.is_multiplayer and Game.is_newcomer():
@@ -144,6 +145,8 @@ func _spawn_car(pid: int, pos: Vector2, rot: float) -> void:
 	car.set_multiplayer_authority(pid)   # recursive: covers the Sync child too
 	car.max_speed = _lv["max_speed"]
 	car.accel_force = _lv["accel_force"]
+	if _casual:
+		car.scale_speed(Game.speed_factor())   # casual's EASY / MEDIUM / HARD
 	car.boost_meter = 1.0
 	if is_local:
 		cam.make_current()

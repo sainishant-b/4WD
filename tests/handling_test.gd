@@ -8,7 +8,9 @@ extends SceneTree
 #   - holding a turn never speeds the car up,
 #   - the steering and the pivot (axles opposed) still turn it,
 #   - it drives itself (no throttle since 2026-11-25) and a boost is one burst
-#     per press.
+#     per press,
+#   - casual's EASY / MEDIUM / HARD speeds (car.gd `scale_speed`) move the
+#     cruising speed by their factor and the car takes as long to get there.
 # Run:
 #   godot --headless --fixed-fps 60 --path . -s tests/handling_test.gd
 # Run it after touching the steering, tyre or traction code in car.gd.
@@ -60,6 +62,30 @@ func _fresh_car(level: Dictionary) -> void:
 	floor_node.add_child(_car)
 	_steer_input(0.0, 0.0)
 	await _frames(420)
+
+
+## A car scaled by `k` (car.gd `scale_speed`) driving off from rest on an empty
+## floor. Returns [its cruise_speed(), s to reach 90% of it, its speed after 7 s].
+func _drive_off(level: Dictionary, k: float) -> Array:
+	if _car != null:
+		_car.get_parent().queue_free()
+		await _frames(2)
+	var floor_node := Node2D.new()
+	root.add_child(floor_node)
+	current_scene = floor_node
+	_car = load("res://scenes/Car.tscn").instantiate()
+	_car.max_speed = level["max_speed"]
+	_car.accel_force = level["accel_force"]
+	_car.scale_speed(k)
+	floor_node.add_child(_car)
+	_steer_input(0.0, 0.0)
+	var cruise: float = _car.cruise_speed()
+	var frames := 0
+	while _speed() < cruise * 0.9 and frames < 60 * 10:
+		await physics_frame
+		frames += 1
+	await _frames(420 - frames)
+	return [cruise, frames / 60.0, _speed()]
 
 
 ## Holds the given steering for `hold` s; returns the degrees turned meanwhile.
@@ -155,6 +181,16 @@ func _run() -> void:
 			refill_frames += 1
 		_check("the meter refills in boost_recharge s", absf(refill_frames / 60.0 - _car.boost_recharge) < 1.3,
 			"%.1f s (from the end of the boost: %.1f)" % [refill_frames / 60.0, _car.boost_recharge])
+
+	print("casual speeds (EASY / MEDIUM / HARD)")
+	var lv1: Dictionary = game.get_level(0)
+	var medium: Array = await _drive_off(lv1, 1.0)
+	for s in game.SPEED_NAMES.size():
+		var k: float = game.SPEED_FACTORS[s]
+		var run: Array = await _drive_off(lv1, k)
+		_check("%s cruises at %.2fx the map's speed and gets there as quickly" % [game.SPEED_NAMES[s], k],
+			absf(run[2] - medium[0] * k) < medium[0] * k * 0.03 and absf(run[1] - medium[1]) <= 0.05,
+			"%.0f px/s (map's own %.0f), 90%% in %.2f s (map's own %.2f s)" % [run[2], medium[0], run[1], medium[1]])
 
 	_steer_input(0.0, 0.0)
 	print("handling: ", "all passed" if _failures == 0 else "%d FAILED" % _failures)

@@ -2,6 +2,63 @@
 
 Running history of major changes. Newest on top. See `CLAUDE.md` for when to add an entry.
 
+## 2026-11-27
+
+- **Casual: EASY / MEDIUM / HARD car speed.** *Why:* the user wanted more challenge through car
+  speed, "easy/medium/hard", possibly with scaled points; after weighing it (three speeds would
+  split the boards, and a points multiplier pushes everyone to one speed) they chose casual only
+  "for now, no board". A SPEED row on the casual screen (`level_select.gd`) picks it, saved in
+  `save.json`; MEDIUM is each map's own speed, EASY 0.8x, HARD 1.25x. `car.gd` `scale_speed()`
+  scales the top speed, drive, boost and pad pushes up and the drag down by the factor, so the
+  car still takes ~3.3 s to reach 90% of its cruise; the grip stays, so a faster car slides
+  sooner. The cards show the speed's top speed and bests (kept per speed; the old casual times
+  stay MEDIUM's), and the race HUD says "LEVEL 3 · HARD". Ranked races never change. The lap
+  bot laps all seven maps cleanly at every speed (Level 1: 43 / 34 / 27 s; Level 7: 59 / 48 /
+  39 s). The daily generator's bot and the screenshot script pin MEDIUM. Tests: handling (each
+  speed's cruise and time to it), rules (factors, keys, a HARD casual race).
+
+- **A new circuit every day, never repeated, in seven difficulty tiers.** *Why:* the user asked
+  whether other daily games have a new map every day and how to do it without Claude, then:
+  "make the generator in such a way that it makes tracks in seven different difficulty level for
+  each day in increasing order, no repeats". Daily Content is a quarter of the judging, and the
+  seven hand-made maps came back every week.
+  - `tools/daily_tracks.gd` (new) generates them ahead of time: 735 days from Daily Circuit #1 (to
+    November 2028), 105 of each tier, into `data/daily_tracks.json` (the game's; the export
+    presets now include `data/*.json`) and `reddit/src/server/daily-tracks.ts` (the server's).
+    A day's tier is its weekday, Monday 1 to Sunday 7: the road width, top speed and drive of
+    the hand-made level of that weekday, a lap length band (7-8.2k px on Mondays up to
+    10.2-12k on Sundays), and features: a broad sweep into the infield, hairpin tongues dug in
+    toward the middle, runs of esses. The loop is points round an ellipse at jittered angles
+    with a wavering radius (it cannot cross itself), scaled to the band, started on its
+    straightest stretch. A candidate is kept only if it passes the geometry checks of
+    `tests/track_test.gd` (with 60 px of grass between two parts of the road), has room for a
+    boost pad, and a bot driver (the earlier lap bot: pure pursuit on the front, a rear swing
+    when the bend needs more) laps it with no wall hit; the bot's lap sets its medals (gold
+    +10%, silver +40%, bronze +80%, as the hand-made levels). Bot laps run about 30-50 s, Monday to
+    Sunday. Seeds are fixed per day, so a rerun gives the same circuits. Four ranges ran at once
+    in ~7 minutes.
+  - The game (`game_data.gd`): the day's circuit loads into `DAILY_SLOT` (slot 7, after the seven
+    levels, so everything that takes a slot works on it) with id 1000 + day, named "Circuit
+    #n". Today's Circuit reads "THURSDAY · DIFFICULTY 4/7". Daily finishes count toward no
+    longer being a newcomer. Desktop and Android keep the seven-level ladder; Casual keeps the
+    seven hand-made maps.
+  - The server (`daily.ts`): `levelOfDay` is 1000 + day (past the bank, the hand-made level of
+    the weekday), a run counts only on the post's day's circuit, `/api/init` sends the day's
+    outline for the splash (`circuit-shape.ts`, the game's spline in TypeScript), and the board
+    tag is `daily` (fresh boards). The splash shows "Friday · difficulty 5/7 · 1 lap".
+  - **WEEK championship replaces OVERALL and the level boards** (the user asked how other daily
+    games rank, then picked it): each day's top 10 score 25-18-15-12-10-8-6-4-2-1, Monday to
+    Sunday, most points first, more wins then the name breaking ties, starting again each
+    Monday; worked out from the day boards when read. The Reddit boards are WEEK and TODAY; rows
+    show "43 PTS". (Other daily games: Trackmania's Track of the Day gives points by final
+    place; Reddit's Stack Shooter has daily and weekly boards; Sudoku Sprint builds its
+    all-time standings from daily results.)
+  - Tests: `track_test.gd` checks the bank (every day, the weekday's tier, no repeats) and the
+    full geometry on a sample (the first week, then every 50th day); `leaderboard_test.gd` loads
+    day 2's circuit, the WEEK board, and races the daily slot; `daily.test.ts` rewritten (the
+    tiers, no repeats, the fallback, the splash outline, only the day's circuit counts, the WEEK
+    points, ties, the Monday reset). Screenshots regenerated.
+
 ## 2026-11-26
 
 - **Smoother on desktop: a race frame in the browser went from ~28 ms to ~6 ms.** *Why:* the user:

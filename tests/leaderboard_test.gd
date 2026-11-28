@@ -56,7 +56,7 @@ func _server(method: String, path: String, body: Dictionary, done: Callable) -> 
 			done.call({"on": bool(body.get("on", false)), "text": "🔥 4-day streak" if body.get("on", false) else null})
 	elif path.begins_with("/api/leaderboard?board=day"):
 		done.call({
-			"kind": "day", "players": 41, "mapsDone": 3, "mapsTotal": 5,
+			"kind": "day", "players": 41, "weekDone": 3, "weekTotal": 7,
 			"top": [
 				{"rank": 1, "name": "apex_hunter", "timeMs": 58020},
 				{"rank": 2, "name": "crabwalk", "timeMs": 60110},
@@ -64,19 +64,14 @@ func _server(method: String, path: String, body: Dictionary, done: Callable) -> 
 			],
 			"me": {"rank": 3, "name": "local_driver", "timeMs": 61500},
 		})
-	elif path.begins_with("/api/leaderboard?board=overall"):
+	elif path.begins_with("/api/leaderboard?board=week"):
 		done.call({
-			"kind": "overall", "levelId": null, "players": 2, "mapsDone": 3, "mapsTotal": 5,
+			"kind": "week", "levelId": null, "players": 2, "weekDone": 3, "weekTotal": 7,
 			"top": [
-				{"rank": 1, "name": "apex_hunter", "timeMs": 301000, "avatar": SNOO},
-				{"rank": 2, "name": "local_driver", "timeMs": 322500},
+				{"rank": 1, "name": "apex_hunter", "timeMs": 0, "points": 43, "avatar": SNOO},
+				{"rank": 2, "name": "local_driver", "timeMs": 0, "points": 33},
 			],
-			"me": {"rank": 2, "name": "local_driver", "timeMs": 322500},
-		})
-	elif path.begins_with("/api/leaderboard?board=level"):
-		done.call({
-			"kind": "level", "players": 1, "mapsDone": 3, "mapsTotal": 5,
-			"top": [{"rank": 1, "name": "crabwalk", "timeMs": 61930}], "me": null,
+			"me": {"rank": 2, "name": "local_driver", "timeMs": 0, "points": 33},
 		})
 	else:
 		done.call(null)
@@ -125,52 +120,64 @@ func _run() -> void:
 
 	print("outside Reddit")
 	_check("no Reddit link on desktop", not reddit.is_available())
-	_check("so there is no overall board", not board.has_overall())
+	_check("so there are no WEEK and TODAY boards", not board.has_week())
 
 	print("inside a Reddit post")
 	reddit.transport = _server
 	reddit.avatar_transport = _page_avatar
 	reddit.page_transport = _page
-	reddit.apply_init({"username": "local_driver", "day": 2, "levelId": game.level_id(1), "subreddit": "fourwd_test"})
-	_check("the link reads as available", reddit.is_available() and board.configured() and board.has_overall())
-	_check("it knows the player and today's level",
-		reddit.username == "local_driver" and reddit.daily_level_id == game.level_id(1))
+	var daily_id: int = game.DAILY_ID_BASE + 2
+	reddit.apply_init({"username": "local_driver", "day": 2, "levelId": daily_id, "subreddit": "fourwd_test"})
+	_check("the link reads as available", reddit.is_available() and board.configured() and board.has_week())
+	_check("it knows the player and today's circuit",
+		reddit.username == "local_driver" and reddit.daily_level_id == daily_id)
+	var slot: int = game.daily_index()
+	var today: Dictionary = game.get_level(game.DAILY_SLOT)
+	_check("day 2's generated circuit loads into the daily slot", slot == game.DAILY_SLOT
+		and int(today.get("id", 0)) == daily_id and today.get("name") == "Circuit #2", str(today.get("name")))
+	_check("... as Tuesday's, difficulty 2 of 7, with the tier's road and speed", today.get("tier") == 2
+		and game.weekday_of(slot) == "TUESDAY" and float(today["track"]["road_width"]) == 98.0
+		and float(today["max_speed"]) == 408.0, str([today.get("tier"), today["track"]["road_width"]]))
+	_check("... with medals from the bot's lap, gold fastest", float(today["gold"]) > 20.0
+		and float(today["gold"]) < float(today["silver"]) and float(today["silver"]) < float(today["bronze"]))
+	_check("... and it is open, with no next level after it", game.is_unlocked(slot) and not game.has_next_level(slot))
+	var other: Dictionary = game.daily_entry(9)
+	_check("every day has its own circuit", not other.is_empty()
+		and other["centerline"] != game.daily_entry(2)["centerline"])
 	var last: int = game.level_count() - 1
-	reddit.apply_init({"username": "local_driver", "day": 5, "levelId": game.level_id(last), "subreddit": "fourwd_test"})
-	_check("the day's featured level is playable even while locked", game.is_unlocked(last))
-	reddit.apply_init({"username": "local_driver", "day": 2, "levelId": game.level_id(1), "subreddit": "fourwd_test"})
+	reddit.apply_init({"username": "local_driver", "day": 5000, "levelId": game.level_id(last), "subreddit": "fourwd_test"})
+	_check("a day past the generated circuits falls back to a hand-made level, open even while locked",
+		game.daily_index() == last and game.is_unlocked(last))
+	reddit.apply_init({"username": "local_driver", "day": 2, "levelId": daily_id, "subreddit": "fourwd_test"})
+	game.daily_index()
 
 	var loaded: Array = []
 	board.scores_loaded.connect(func(level: int, rows: Array) -> void: loaded.append([level, rows]))
 	var failed: Array = []
 	board.request_failed.connect(func(message: String) -> void: failed.append(message))
 
-	board.fetch_top(board.OVERALL, 25)
-	_check("asks the server for the overall board",
-		_calls.size() == 1 and _calls[0][0] == "GET" and _calls[0][1] == "/api/leaderboard?board=overall&limit=25",
+	board.fetch_top(board.WEEK, 25)
+	_check("asks the server for the week's championship",
+		_calls.size() == 1 and _calls[0][0] == "GET" and _calls[0][1] == "/api/leaderboard?board=week&limit=25",
 		str(_calls))
-	_check("lowest total is first", loaded.size() == 1 and loaded[0][0] == board.OVERALL
+	_check("most points first", loaded.size() == 1 and loaded[0][0] == board.WEEK
 		and loaded[0][1].size() == 2 and loaded[0][1][0]["name"] == "apex_hunter"
-		and loaded[0][1][0]["time_ms"] == 301000, str(loaded))
+		and loaded[0][1][0]["points"] == 43, str(loaded))
 	_check("rows carry the avatar URL, or \"\" for none",
 		loaded[0][1][0]["avatar"] == SNOO and loaded[0][1][1]["avatar"] == "", str(loaded))
-	_check("it reports the player's own place and maps done",
-		board.last_info.get("me_rank") == 2 and board.last_info.get("maps_done") == 3
-		and board.last_info.get("maps_total") == 5, str(board.last_info))
-
-	board.fetch_top(game.level_id(0), 25)
-	_check("a level board is asked for by the level's permanent id",
-		_calls[-1][1] == "/api/leaderboard?board=level&level=%d&limit=25" % game.level_id(0), str(_calls[-1]))
+	_check("it reports the player's place, points and circuits done this week",
+		board.last_info.get("me_rank") == 2 and board.last_info.get("me_points") == 33
+		and board.last_info.get("week_done") == 3 and board.last_info.get("week_total") == 7, str(board.last_info))
 
 	var sent: Array = []   # an Array, because a lambda cannot change an outer int
 	board.score_submitted.connect(func() -> void: sent.append(true))
-	board.submit_score("ignored on reddit", game.level_id(3), 78123)
-	_check("a finished race is posted with the level id and the time",
+	board.submit_score("ignored on reddit", daily_id, 78123)
+	_check("a finished race is posted with the circuit's id and the time",
 		_calls[-1][0] == "POST" and _calls[-1][1] == "/api/run"
-		and _calls[-1][2] == {"levelId": game.level_id(3), "timeMs": 78123}, str(_calls[-1]))
+		and _calls[-1][2] == {"levelId": daily_id, "timeMs": 78123}, str(_calls[-1]))
 	_check("an accepted time is announced", sent.size() == 1 and failed.is_empty())
 	_logged_in = false
-	board.submit_score("", game.level_id(3), 78123)
+	board.submit_score("", daily_id, 78123)
 	_check("a refused time (logged out) reports why", sent.size() == 1 and failed.size() == 1, str(failed))
 	_logged_in = true
 
@@ -179,13 +186,16 @@ func _run() -> void:
 	change_scene_to_file("res://scenes/Leaderboard.tscn")
 	await _frames(4)
 	var screen = current_scene
-	_check("OVERALL is the first board, then TODAY, then one per level",
-		screen._boards.size() == game.level_count() + 2 and screen._board_title(0) == "OVERALL"
+	_check("the boards are WEEK, then TODAY, and no others",
+		screen._boards.size() == 2 and screen._board_title(0) == "WEEK"
 		and screen._board_title(1) == "TODAY", str(screen._boards))
-	_check("it opens on OVERALL with both rows", screen._board == 0 and screen._rows_box.get_child_count() == 2,
+	_check("it opens on WEEK with both rows", screen._board == 0 and screen._rows_box.get_child_count() == 2,
 		"rows=%d" % screen._rows_box.get_child_count())
-	_check("the summary explains the ranking and the player's place",
-		"added up" in screen._status.text and "#2" in screen._status.text, screen._status.text)
+	_check("the rows show points", screen._rows_box.get_child(0).find_children("*", "Label", true, false)
+		.any(func(l: Label) -> bool: return l.text == "43 PTS"))
+	_check("the summary explains the points and the player's own",
+		"top 10 score 25-18" in screen._status.text and "33 PTS, 3 of 7 circuits" in screen._status.text
+		and "#2" in screen._status.text, screen._status.text)
 	var badges := _row_badges(screen)
 	_check("every row has an avatar badge", badges.size() == 2, "badges=%d" % badges.size())
 	_check("a player with a snoovatar shows the picture; one without shows their initial",
@@ -202,21 +212,17 @@ func _run() -> void:
 	await _frames(2)
 	_check("TODAY asks for the day board and shows its rows",
 		_calls[-1][1].begins_with("/api/leaderboard?board=day") and screen._rows_box.get_child_count() == 3
-		and "#3 of 41" in screen._status.text, screen._status.text)
-	screen._select(2)
-	await _frames(2)
-	_check("picking Level 1 shows that level's board", screen._rows_box.get_child_count() == 1
-		and "Best time on this map" in screen._status.text, screen._status.text)
+		and "Circuit #2" in screen._status.text and "#3 of 41" in screen._status.text, screen._status.text)
 	root.size = Vector2i(390, 760)
 	await _frames(4)
-	_check("the phone layout keeps the same boards", current_scene._boards.size() == game.level_count() + 2)
+	_check("the phone layout keeps the same boards", current_scene._boards.size() == 2)
 
 	print("results card on Reddit")
 	const SAVE_PATH := "user://save.json"
 	var had_save := FileAccess.file_exists(SAVE_PATH)
 	var save_before := FileAccess.get_file_as_string(SAVE_PATH) if had_save else ""
 	root.size = Vector2i(1280, 720)
-	game.current_level = 1
+	game.current_level = game.DAILY_SLOT
 	change_scene_to_file("res://scenes/Main.tscn")
 	await _frames(4)
 	var race = current_scene
@@ -312,11 +318,14 @@ func _run() -> void:
 		var buttons: Array = current_scene.find_children("*", "Button", true, false)
 		var texts: Array = buttons.map(func(b: Button) -> String: return b.text)
 		_check("on Reddit (%dx%d) it shows only today's circuit, as a diagram" % [size.x, size.y],
-			maps.size() == 1 and maps[0].track == game.get_level(1)["track"], "maps=%d" % maps.size())
+			maps.size() == 1 and maps[0].track == game.get_level(game.DAILY_SLOT)["track"], "maps=%d" % maps.size())
+		var labels: Array = current_scene.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+		_check("... named with its weekday and difficulty", "TUESDAY · DIFFICULTY 2/7" in labels
+			and "CIRCUIT #2" in labels, str(labels))
 		_check("... with DRIVE, Back, How to Play and Casual, and no other level", texts.size() == 4
 			and "DRIVE" in texts and "?  HOW TO PLAY" in texts and "Back" in texts and "CASUAL" in texts,
 			str(texts))
-	_check("a finished daily circuit offers no next level", not game.has_next_level(1))
+	_check("a finished daily circuit offers no next level", not game.has_next_level(game.DAILY_SLOT))
 	game.casual = true
 	change_scene_to_file("res://scenes/LevelSelect.tscn")
 	await _frames(4)
