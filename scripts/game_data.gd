@@ -29,6 +29,11 @@ const MEDAL_GOLD := "gold"
 
 const RANKED_LAPS := 1
 const CASUAL_LAPS := 3
+# Ranked: the wall touch that ends the race (game.gd counts them; the HUD pips,
+# How to Play and the level screen show the number). 3 until 2026-11-21, when
+# the user found the game "still very difficult" and asked for 5. It lives here,
+# not in game.gd, so the menus can read it without loading the race and its car.
+const MAX_WALL_TOUCHES := 5
 ## Level n is the Daily Circuit on weekday n (Monday easiest, Sunday hardest).
 const WEEKDAYS := ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"]
 
@@ -231,6 +236,11 @@ var _bank: Array = []
 
 
 func _ready() -> void:
+	# Physics interpolation (project.godot) is for the race's car and its
+	# camera only (car.gd); everything else moves in _process (tweens, the
+	# HUD, the menus) and would lag a physics step behind if smoothed, so the
+	# tree starts with it off and the car turns it on for itself.
+	get_tree().root.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	load_progress()
 	apply_volume()
 
@@ -275,35 +285,19 @@ func level_id(idx: int) -> int:
 	return int(get_level(idx)["id"])
 
 
-## Ranked: Level 1 is always open; each later level opens once the one before
-## it has been finished. Derived from the saved records, so it survives
-## reordering. Inside a Reddit post the day's featured circuit is always open
-## too, so everyone can play the daily challenge. Casual: every map is open.
-## A newcomer (fewer than `NEWCOMER_FINISHES` levels finished, ranked or
-## casual) sees the two moves under the car at the start of a race (hud.gd
-## `show_moves_hint`): Reddit's hackathon guide asks for contextual hints over
-## walls of text, and a first race on Reddit skips How to Play. Read from the
-## save; nothing new is stored.
-const NEWCOMER_FINISHES := 2
-
 ## Pauses a race when the game loses focus (another app, tab or window; game.gd).
 ## The screenshot script turns it off: its hidden window's focus is not a player's.
 var auto_pause := true
 
-
-func is_newcomer() -> bool:
-	var finished := 0
-	for rec in (progress["levels"] as Dictionary).values():   # daily circuits count too
-		if not (rec is Dictionary):
-			continue
-		var done := float(rec.get("best_time", 0.0)) > 0.0
-		for s in SPEED_NAMES.size():
-			done = done or float(rec.get(_casual_key("casual_best", s), 0.0)) > 0.0
-		if done:
-			finished += 1
-	return finished < NEWCOMER_FINISHES
+## True while How to Play stands in front of the very first race (`start_level`
+## sent it there); its last card carries on to `current_level`'s race.
+var race_after_instructions := false
 
 
+## Ranked: Level 1 is always open; each later level opens once the one before
+## it has been finished. Derived from the saved records, so it survives
+## reordering. Inside a Reddit post the day's featured circuit is always open
+## too, so everyone can play the daily challenge. Casual: every map is open.
 func is_unlocked(idx: int) -> bool:
 	return casual or idx <= 0 or best_time(idx - 1) > 0.0 or Reddit.daily_level_id == level_id(idx)
 
@@ -617,9 +611,15 @@ func set_player_name(n: String) -> void:
 # Every screen change goes behind the Transition curtain; `animate = false`
 # switches at once (the main menu's redirects on the way in).
 
-## Starts a race on the level in slot `idx`, in the current mode.
+## Starts a race on the level in slot `idx`, in the current mode. The very
+## first race waits behind How to Play (the user, 2026-11-29: compulsory before
+## the first race), whose last card carries on to it.
 func start_level(idx: int) -> void:
 	current_level = idx
+	if not has_seen_instructions():
+		race_after_instructions = true
+		Transition.change_scene(SCENE_INSTRUCTIONS)
+		return
 	Transition.change_scene(SCENE_RACE)
 
 func goto_menu() -> void:

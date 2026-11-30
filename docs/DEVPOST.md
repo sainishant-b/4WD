@@ -38,6 +38,12 @@ puzzle of when to pivot and when to crab.
 - **Casual mode:** seven hand-made circuits, three laps, no wall-hit limit, just the time, at
   the car speed you pick (Easy, Medium or Hard), for players who want to practise without
   pressure or push themselves faster.
+- **A daily podium:** each new circuit's post opens with a pinned comment naming yesterday's
+  top three, and on Mondays last week's champions.
+- **The week on the post:** the post shows Monday to Sunday with your medal on each circuit
+  you raced; tap a day you missed to open its post and still score points for the week. Beside
+  it, your record: circuits raced, gold, silver and bronze medals, days and weeks won.
+- **Fair boards:** the server refuses any time under half the circuit's gold.
 - **Reddit-native competition:** players are their Reddit accounts. After a finish the results
   card shows your place on today's board ("#12 of 340 today", rolling down to it), a NEW BEST
   sticker, your streak and a countdown to the next circuit. The leaderboard has TODAY and WEEK: a weekly championship
@@ -48,6 +54,9 @@ puzzle of when to pivot and when to crab.
   your own words if you like; plain times go under the day's pinned times thread), JOIN the
   subreddit, or LOG IN TO RANK when logged out (the run you just did counts after you log in).
 - **Five strikes:** the fifth wall hit ends the race, so every corner matters.
+- **Learn it in seven taps:** before your first race, How to Play steps through one card per
+  control, each with a little car doing the move, then two tips (front + rear for a tighter
+  turn; turning costs speed) and the rules.
 - **Small, smooth touches:** start lights, a striped curtain between screens, a tyre rolling
   along the loading bar, a racer lapping today's track on the post, buttons that press and
   click, and a phone buzz on a crash.
@@ -55,7 +64,7 @@ puzzle of when to pivot and when to crab.
 - **A night circuit:** dark asphalt under street lamps, glowing limit lines, a grandstand and a
   lit gantry at the start; sparks off the walls, light trails, speed lines and a sound for each.
 - **Made for phones:** a portrait layout and two thumb pads (left pad = front wheels, right pad
-  = rear wheels, fixed buttons, a BOOST arm on each). The car drives itself, so a phone
+  = rear wheels, three big keys each, BOOST across the top). The car drives itself, so a phone
   and a keyboard have exactly the same controls and the leaderboard is fair. Keyboard on
   desktop.
 - **Instant post:** the post itself is a tiny HTML page (today's track drawn as a picture, your
@@ -100,7 +109,8 @@ puzzle of when to pivot and when to crab.
 
 ### What's next
 
-*[e.g. new circuits, a ghost of your best lap]*
+*[your words; ideas: a ghost car of your best lap (or of today's leader) to race against,
+past weeks' circuits, community-made circuits]*
 
 ## What changed since 11 Nov 2026 (the project existed before the hackathon)
 
@@ -121,7 +131,7 @@ levels, medals, an Appwrite leaderboard and a hidden multiplayer mode. New for t
   with no limit.
 - **Look and feel:** a saturated "Cobalt & Sun" look (striped cobalt, cream cards with ink
   outlines and hard shadows, red-and-white kerbs), a mini map, a radial speedometer, key-cap control hints,
-  a picture-only How to Play, a mute button on every screen, shaded menus, and more grip so the
+  step-through How to Play cards, a mute button on every screen, shaded menus, and more grip so the
   car stops drifting into walls.
 
 ## Built with
@@ -130,7 +140,7 @@ Godot 4, GDScript, Devvit Web, TypeScript, Hono, Devvit redis, esbuild
 
 ## Links
 
-- App: *[developers.reddit.com/apps/fourwd, after `npm run upload`]*
+- App: https://developers.reddit.com/apps/fourwd
 - Demo post: *[link to the post in your public test subreddit]*
 - Code: https://github.com/sainishant-b/4WD
 - Video: *[YouTube link, under 1 minute]*

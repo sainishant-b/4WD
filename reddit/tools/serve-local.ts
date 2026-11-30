@@ -13,13 +13,28 @@
 // policy; the others show the game's initial badge.
 //
 // COMMENT and JOIN (social.ts) print what they would do instead of posting.
+//
+// FWS_CLOCK_DAYS=<n> moves this server's clock n days on (e.g. 3: a Thursday
+// when today is a Monday), so the splash's week strip has past days to show.
+// Each day of the week so far has a pretend post, and local_driver has times
+// on some of the days before today (a gold, a finish without a medal).
 
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type AvatarLookup, avatarsFor, withAvatars } from '../src/server/avatars.ts';
-import { dayOf, getInit, getLeaderboard, levelOfDay, submitRun, weekDays } from '../src/server/daily.ts';
+import {
+  dayOf,
+  dayPostKey,
+  getInit,
+  getLeaderboard,
+  levelOfDay,
+  medalOf,
+  minTimeOf,
+  submitRun,
+  weekDays,
+} from '../src/server/daily.ts';
 import { type Flair, type FlairSink, refreshStreakFlair, setStreakFlair } from '../src/server/flair.ts';
 import { MemoryStore } from '../src/server/memory-store.ts';
 import { commentBody, markJoined, scoreLine, takeCommentSlot } from '../src/server/social.ts';
@@ -76,7 +91,10 @@ const localFlair: FlairSink = {
 // A few rivals so the boards are not empty on first load: times on each of
 // this week's circuits so far (so the WEEK championship has points), one of
 // them skipping every other day.
-const now0 = Date.now();
+/** This server's clock: the real one, moved on FWS_CLOCK_DAYS days. */
+const CLOCK_SHIFT_MS = (Number(process.env.FWS_CLOCK_DAYS) || 0) * 86_400_000;
+const clock = (): number => Date.now() + CLOCK_SHIFT_MS;
+const now0 = clock();
 const today = dayOf(now0);
 const rivals: [string, number, number][] = [
   ['apex_hunter', 36_420, 1],
@@ -87,6 +105,14 @@ for (const [name, base, every] of rivals) {
   for (const [i, day] of weekDays(today).entries()) {
     if (day > today || i % every !== 0) continue;
     await submitRun(store, day, name, levelOfDay(day), base + i * 1_870, now0);
+  }
+}
+for (const [i, day] of weekDays(today).entries()) {
+  if (day > today) continue;
+  await store.set(dayPostKey(day), `t3_local${day}`);
+  // local_driver: a gold on the first day, a plain finish on the third, the others not raced.
+  if (username && day < today && (i === 0 || i === 2)) {
+    await submitRun(store, day, username, levelOfDay(day), i === 0 ? minTimeOf(day) * 1.9 : 120_000, now0);
   }
 }
 
@@ -121,7 +147,7 @@ async function api(
   query: URLSearchParams,
   request: import('node:http').IncomingMessage,
 ): Promise<unknown> {
-  const now = Date.now();
+  const now = clock();
   const day = dayOf(now);
   if (path === '/api/init' && request.method === 'GET') {
     const init = await getInit(store, day, username, now);
@@ -133,7 +159,7 @@ async function api(
       ? { username: null, line: null, error: 'Log in to Reddit to comment.' }
       : { posted: false, error: 'Log in to Reddit to comment.' };
     const init = await getInit(store, day, username, now);
-    const line = init.me ? scoreLine(day, init.me, init.players, init.streak) : null;
+    const line = init.me ? scoreLine(day, init.me, init.players, init.streak, medalOf(day, init.me.timeMs)) : null;
     if (request.method === 'GET') {
       return line ? { username, line } : { username, line: null, error: 'Finish a lap on this circuit first.' };
     }

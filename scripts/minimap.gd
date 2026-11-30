@@ -13,7 +13,10 @@ extends Control
 ## changes (2026-11-26, the user: a low frame rate on desktop; redrawing the
 ## whole circuit every frame cost ~4 ms through the browser's WebGL). The car
 ## arrow and the next gate's marker are child nodes drawn once and moved,
-## turned and pulsed by their transforms.
+## turned and pulsed by their transforms. The road and the car arrow are each
+## one `VectorMesh`, and the gate dots discs that batch (2026-11-30, the user:
+## "the frame is dropping on phone"; each antialiased dot was a draw call of
+## its own, ~40 a frame for the map).
 
 const PADDING := 15.0      # clear space between the panel edge and the track
 const SCREEN_INSET := 6.0  # cream rim round the deep-blue screen
@@ -36,10 +39,13 @@ var _screen: StyleBoxFlat
 var _gate_mark: Node2D     # the next gate: gold dot ...
 var _gate_glow: Node2D     # ... and its pulsing glow (behind it)
 var _car_mark: Node2D      # the car's arrow, pointing up when unturned
+var _road: ArrayMesh       # the track in map space (white edges, green road)
+var _arrow: ArrayMesh      # the car's arrow
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS   # smooth discs
 	_panel = HudStyle.panel(12)
 	_screen = HudStyle.pill(Palette.BG_RAISED, 8)
 
@@ -112,6 +118,7 @@ func _place_marks() -> void:
 
 ## Scales the circuit to fill the panel (keeping its proportions) and centres it.
 func _refit() -> void:
+	_road = null   # made again on the next draw
 	_line = PackedVector2Array()
 	_gates = PackedVector2Array()
 	if _world_line.size() < 3 or size.x <= PADDING * 2.0 or size.y <= PADDING * 2.0:
@@ -149,26 +156,29 @@ func _draw() -> void:
 	if _line.size() < 3:
 		return
 
-	# The track: green road with white edges, like the real one.
-	draw_polyline(_line, Palette.TEXT_LIGHT, 5.5, true)
-	draw_polyline(_line, Palette.TRACK, 3.0, true)
+	# The track: green road with white edges, like the real one, and the
+	# start/finish, a short dark bar across it (one mesh, made on a refit).
+	if _road == null:
+		var road := VectorMesh.new()
+		road.stroke(_line, Palette.TEXT_LIGHT, 5.5, true)
+		road.stroke(_line, Palette.TRACK, 3.0, true)
+		if _gates.size() > 0:
+			var across := Vector2(-_start_dir.y, _start_dir.x) * 5.0
+			road.stroke(PackedVector2Array([_gates[0] - across, _gates[0] + across]), Palette.BLACK, 2.5)
+		_road = road.build()
+	draw_mesh(_road, null)
 
 	# Gates still to come this lap are small dots; the next one is `_gate_mark`.
 	for i in _gates.size():
 		if i == 0 or i == _next:
 			continue
-		draw_circle(_gates[i], 2.0, Palette.TEXT_LIGHT, true, -1.0, true)
-
-	# Start/finish: a short dark bar across the white-edged road.
-	if _gates.size() > 0:
-		var across := Vector2(-_start_dir.y, _start_dir.x) * 5.0
-		draw_line(_gates[0] - across, _gates[0] + across, Palette.BLACK, 2.5, true)
+		HudStyle.draw_disc(self, _gates[i], 2.0, Palette.TEXT_LIGHT)
 
 
 ## The next gate: a gold dot ringed in INK (its glow is `_gate_glow`).
 func _draw_gate_mark() -> void:
-	_gate_mark.draw_circle(Vector2.ZERO, 3.6, Palette.INK, true, -1.0, true)
-	_gate_mark.draw_circle(Vector2.ZERO, 2.6, Palette.GOLD, true, -1.0, true)
+	HudStyle.draw_disc(_gate_mark, Vector2.ZERO, 3.6, Palette.INK)
+	HudStyle.draw_disc(_gate_mark, Vector2.ZERO, 2.6, Palette.GOLD)
 
 
 ## The car: a red arrow with a white rim, pointing up (the node turns it).
@@ -177,9 +187,11 @@ func _draw_car_mark() -> void:
 	var fwd := Vector2.UP
 	var side := Vector2.RIGHT
 	HudStyle.draw_glow(c, Vector2.ZERO, 11.0, Color(Palette.POP, 0.5))
-	var rim := PackedVector2Array([fwd * 7.5, -fwd * 5.0 + side * 5.5, -fwd * 2.0, -fwd * 5.0 - side * 5.5])
-	var body := PackedVector2Array([fwd * 5.5, -fwd * 3.6 + side * 3.8, -fwd * 1.6, -fwd * 3.6 - side * 3.8])
-	c.draw_colored_polygon(rim, Palette.TEXT_LIGHT)
-	rim.append(rim[0])
-	c.draw_polyline(rim, Palette.TEXT_LIGHT, 1.0, true)   # feathers the polygon's edge
-	c.draw_colored_polygon(body, Palette.POP)
+	if _arrow == null:
+		var arrow := VectorMesh.new()
+		arrow.fill(PackedVector2Array([fwd * 7.5, -fwd * 5.0 + side * 5.5, -fwd * 2.0, -fwd * 5.0 - side * 5.5]),
+			Palette.TEXT_LIGHT, 0.8)
+		arrow.fill(PackedVector2Array([fwd * 5.5, -fwd * 3.6 + side * 3.8, -fwd * 1.6, -fwd * 3.6 - side * 3.8]),
+			Palette.POP, 0.0)
+		_arrow = arrow.build()
+	c.draw_mesh(_arrow, null)

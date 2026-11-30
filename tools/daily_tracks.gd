@@ -1,8 +1,10 @@
 extends SceneTree
 # Generates the daily circuits: a new track for every day, never repeating, its
 # difficulty set by the weekday (Daily Circuit #1 was a Monday): Monday is tier
-# 1, the easiest (a wide, flowing loop), up to Sunday's tier 7 (a narrow, fast
-# road with hairpin tongues and esses). The user's design, 2026-11-27.
+# 1, the easiest (the widest road and slowest car, a sweep and one shallow
+# hairpin), up to Sunday's tier 7 (a narrow, fast road with hairpin tongues and
+# esses). The user's design, 2026-11-27; Monday was only a wide, wavy loop until
+# 2026-11-30, when the user found it "very easy".
 #
 # Each day's circuit is drawn from a seed (the day and an attempt number), so a
 # run is repeatable. A candidate is kept only if it passes:
@@ -20,8 +22,14 @@ extends SceneTree
 #     writes <dir>/days_1_28.json; run several ranges at once to go faster, then
 #   godot --headless --path . -s tools/daily_tracks.gd -- --merge <dir>
 #     joins every days_*.json in <dir> into data/daily_tracks.json (the game's)
-#     and reddit/src/server/daily-tracks.ts (the server's: post splash, board ids).
+#     and reddit/src/server/daily-tracks.ts (the server's: post splash, board ids,
+#     medal times for players' records and the floor under a believable time).
 #   --no-bot skips the bot (fast, for looking at shapes; medals are left at 0).
+#   --tier N makes only the days of that tier in the range (e.g. after changing
+#     one weekday's TIERS entry), and
+#   godot --headless --path . -s tools/daily_tracks.gd -- --merge <dir> --onto-bank
+#     puts just the days in <dir> into the current bank, keeping all the others.
+#     With an empty <dir> it just rewrites both files from the bank.
 #   --stats prints the same measures for the seven hand-made levels.
 #
 # This folder is .gdignore'd: never imported or exported.
@@ -31,8 +39,10 @@ extends SceneTree
 # much their distance from the centre wavers, and the features: broad `sweeps`
 # into the infield, hairpin `tongues` (dug `depth` of the way in), and `esses`.
 const TIERS := [
-	# Monday: wide and flowing, a broad sweep into the infield.
-	{"road": 114.0, "speed": 421.6, "accel": 130.6, "length": [7000.0, 8200.0], "points": 9, "noise": 0.16, "sweeps": 1, "tongues": 0, "esses": 0, "depth": 0.0},
+	# Monday: the widest road and slowest car, a broad sweep and one shallow
+	# hairpin tongue. (Until 2026-11-30 only a 9-point wavy loop with a sweep: the
+	# user found it "very easy".)
+	{"road": 114.0, "speed": 421.6, "accel": 130.6, "length": [7400.0, 8600.0], "points": 10, "noise": 0.17, "sweeps": 1, "tongues": 1, "esses": 0, "depth": 0.32},
 	# Tuesday: a little narrower, a sweep and a hairpin tongue.
 	{"road": 98.0, "speed": 408.0, "accel": 125.1, "length": [7400.0, 8800.0], "points": 10, "noise": 0.17, "sweeps": 1, "tongues": 1, "esses": 0, "depth": 0.42},
 	# Wednesday: faster; a tongue and a run of esses.
@@ -74,10 +84,11 @@ func _run() -> void:
 	if args.has("--stats"):
 		await _stats()
 	elif args.has("--merge"):
-		_merge(_arg(args, "--merge", ""))
+		_merge(_arg(args, "--merge", ""), args.has("--onto-bank"))
 	else:
 		var span := _arg(args, "--days", "1-7").split("-")
-		await _make(int(span[0]), int(span[span.size() - 1]), _arg(args, "--out", "."), not args.has("--no-bot"))
+		await _make(int(span[0]), int(span[span.size() - 1]), _arg(args, "--out", "."), not args.has("--no-bot"),
+			int(_arg(args, "--tier", "0")))
 	quit(0)
 
 
@@ -88,11 +99,13 @@ func _arg(args: PackedStringArray, name: String, fallback: String) -> String:
 
 # --- Making a range of days --------------------------------------------------
 
-func _make(first: int, last: int, out_dir: String, bot: bool) -> void:
+func _make(first: int, last: int, out_dir: String, bot: bool, only_tier := 0) -> void:
 	var days: Array = []
 	var started := Time.get_ticks_msec()
 	for day in range(first, last + 1):
 		var tier := posmod(day - 1, 7) + 1
+		if only_tier > 0 and tier != only_tier:
+			continue
 		var made: Dictionary = {}
 		for attempt in MAX_ATTEMPTS:
 			var rng := RandomNumberGenerator.new()
@@ -120,7 +133,8 @@ func _make(first: int, last: int, out_dir: String, bot: bool) -> void:
 		print("day %4d  tier %d  attempt %3d  %5.0f px  %d gates  %d pads  bot %5.1f s  (%.0f s so far)" % [
 			day, tier, made["attempt"], made["length"], made["checkpoint_count"], made["boost_pads"].size(),
 			made.get("bot", 0.0), (Time.get_ticks_msec() - started) / 1000.0])
-	var path := _abs(out_dir).path_join("days_%d_%d.json" % [first, last])
+	var path := _abs(out_dir).path_join("days_%d_%d%s.json" % [first, last,
+		"" if only_tier == 0 else "_tier%d" % only_tier])
 	_write(path, JSON.stringify({"days": days}))
 	print("wrote ", path)
 
@@ -558,13 +572,28 @@ func _tightness(line: PackedVector2Array) -> String:
 
 # --- Merging ranges into the game's and the server's files ---------------------
 
-func _merge(dir: String) -> void:
+## Joins every days_*.json in `dir`; `onto_bank`: into the current bank,
+## replacing only the days they hold (each day once, else it stops).
+func _merge(dir: String, onto_bank := false) -> void:
 	var folder := _abs(dir)
-	var all: Array = []
+	var by_day := {}
+	if onto_bank:
+		var bank: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/daily_tracks.json"))
+		for d in bank["days"]:
+			by_day[int(d["day"])] = d
+	var replaced := {}
 	for f in DirAccess.get_files_at(folder):
 		if f.begins_with("days_") and f.ends_with(".json"):
 			var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(folder.path_join(f)))
-			all.append_array(data["days"])
+			for d in data["days"]:
+				var day := int(d["day"])
+				if replaced.has(day):
+					push_error("day %d is in more than one file in %s" % [day, folder])
+					quit(1)
+					return
+				replaced[day] = true
+				by_day[day] = d
+	var all: Array = by_day.values()
 	all.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return int(x["day"]) < int(y["day"]))
 	for i in all.size():
 		if int(all[i]["day"]) != i + 1:
@@ -586,7 +615,8 @@ func _merge(dir: String) -> void:
 		for p in d["centerline"]:
 			flat.append(int(p[0]))
 			flat.append(int(p[1]))
-		ts.append("  [%d, %d, %d, [%s]]," % [int(d["tier"]), int(d["max_speed"]), int(d["road_width"]),
+		ts.append("  [%d, %d, %d, %s, %s, %s, [%s]]," % [int(d["tier"]), int(d["max_speed"]), int(d["road_width"]),
+			_num(d["gold"]), _num(d["silver"]), _num(d["bronze"]),
 			",".join(flat.map(func(v: int) -> String: return str(v)))])
 	var json_path := ProjectSettings.globalize_path("res://data/daily_tracks.json")
 	DirAccess.make_dir_recursive_absolute(json_path.get_base_dir())
@@ -595,16 +625,24 @@ func _merge(dir: String) -> void:
 	_write(ts_path, """// GENERATED by tools/daily_tracks.gd (--merge). Do not edit by hand.
 // The daily circuits, one per day from Daily Circuit #1 (index 0), never
 // repeating: [tier (1 = Monday, the easiest ... 7 = Sunday), top speed, road
-// width, waypoints as x, y pairs]. The game's copy is data/daily_tracks.json.
-// The server reads them for the post's splash and to know which days have one.
+// width, gold, silver, bronze (medal times in seconds, from the bot's lap),
+// waypoints as x, y pairs]. The game's copy is data/daily_tracks.json.
+// The server reads them for the post's splash, to know which days have one,
+// for the medals in a player's record and to turn away impossible times.
 
-export type DailyTrackRow = readonly [number, number, number, readonly number[]];
+export type DailyTrackRow = readonly [number, number, number, number, number, number, readonly number[]];
 
 export const DAILY_TRACKS: readonly DailyTrackRow[] = [
 %s
 ];
 """ % "\n".join(ts))
 	print("merged %d days into %s and %s" % [days.size(), json_path, ts_path])
+
+
+## A medal time as TypeScript writes it: 38.5, 41 (no trailing ".0").
+func _num(v: Variant) -> String:
+	var f := float(v)
+	return str(int(f)) if is_equal_approx(f, roundf(f)) else str(f)
 
 
 func _abs(path: String) -> String:

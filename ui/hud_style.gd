@@ -25,9 +25,11 @@ const CHEQUER := 22.0         # px: height of the chequered strip (two rows of s
 # Line icons as SVG path data on a 24 x 24 grid, for `icon()`.
 const ICON_ARROW := "M5 12h13M13 6l6 6-6 6"
 const ICON_BACK := "M15 6l-6 6 6 6"
+const ICON_NEXT := "M9 6l6 6-6 6"
 const ICON_RETRY := "M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4"
 const ICON_BOARD := "M4 20h16M6 20v-6h4v6M10 20V8h4v12M14 20v-9h4v9"
 const ICON_CLOCK := "M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18zM12 7v5l3 2"
+const ICON_ENTER := "M19 5v6a2 2 0 0 1-2 2H5M9 9l-4 4 4 4"   # the return key's arrow
 
 # The controls, as (key caps, action) pairs. "<" ">" "^" "v" are drawn arrows.
 # The car drives itself, so both lists are only steering, boost and pause, and
@@ -38,7 +40,7 @@ const KEYBOARD_LEGEND := [
 ]
 # On touch a cap is a thumb pad, drawn like the real one (`pad_icon()`): "F" =
 # the left (front, red) pad, "R" = the right (rear, gold) one, then which arm to
-# press ("^" = its BOOST arm). Between two pads "/" means either one.
+# press ("^" = its BOOST key). Between two pads "/" means either one.
 const TOUCH_LEGEND := [
 	[["F<>"], "FRONT"], [["R<>"], "REAR"], [["F^", "/", "R^"], "BOOST"],
 ]
@@ -327,7 +329,8 @@ static func controls_legend(touch: bool, per_row: int, font_size: int, omit: Arr
 
 
 ## One key cap of the legend: cream with an INK rim and a deep front face,
-## holding a letter or a drawn arrow ("<" ">" "^" "v").
+## holding a letter or word ("ESC"), a drawn arrow ("<" ">" "^" "v") or, for
+## "ENTER", the return key's hooked arrow.
 static func cap(token: String, font_size: int) -> Control:
 	var key := PanelContainer.new()
 	key.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -363,6 +366,12 @@ static func cap(token: String, font_size: int) -> Control:
 			icon.draw_polyline(pts, ink, 1.0, true)
 		)
 		key.add_child(icon)
+	elif token == "ENTER":
+		var glyph := TextureRect.new()
+		glyph.texture = icon(ICON_ENTER, ink, font_size + 3, 2.8)
+		glyph.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+		glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		key.add_child(glyph)
 	else:
 		var letter := Label.new()
 		letter.text = token
@@ -375,37 +384,44 @@ static func cap(token: String, font_size: int) -> Control:
 	return key
 
 
-## A thumb pad as a small icon, drawn like the real one (touch_controls.gd): a
-## deep well in a ring of the pad's colour (`tint`) holding its three arms
-## (steer left / right, BOOST on top), the one(s) to press lit: a side arm in
-## the pad's colour, the BOOST arm gold. `token` is "<>" (left or right: both
-## side arms lit), "<", ">" or "^" (BOOST). `side` is its width in px.
+## A thumb pad as a small icon, drawn like the real one (touch_controls.gd):
+## its three keys touching, steer left / right side by side and BOOST across
+## the top, the one(s) to press lit: a steering key in the pad's colour
+## (`tint`; the idle ones washed with it), the BOOST key gold. `token` is "<>"
+## (left or right: both steering keys lit), "<", ">" or "^" (BOOST). `side` is
+## its width in px.
 static func pad_icon(token: String, side: float, tint: Color) -> Control:
 	var lit: Array = {"<>": [Vector2.LEFT, Vector2.RIGHT], "<": [Vector2.LEFT], ">": [Vector2.RIGHT],
 		"^": [Vector2.UP]}.get(token, [])
+	# touch_controls.gd's proportions: a 184 x 152 block, BOOST 62 tall, keys 4 apart.
+	var k := side / 184.0
 	var icon := Control.new()
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icon.custom_minimum_size = Vector2(side, side + 2.0)   # + the lip
+	icon.custom_minimum_size = Vector2(side, roundf(152.0 * k))
 	icon.draw.connect(func() -> void:
-		var r := side * 0.5
-		var c := Vector2(icon.size.x * 0.5, r)
-		icon.draw_circle(c + Vector2(0, 2), r, Palette.INK, true, -1.0, true)   # the lip
-		icon.draw_circle(c, r, Palette.INK, true, -1.0, true)
-		icon.draw_circle(c, r - 2.0, Palette.BG_RAISED, true, -1.0, true)
-		icon.draw_arc(c, r - 3.5, 0.0, TAU, 40, tint, 3.0, true)
-		var arm := side * 0.24
-		var reach := side * 0.25
-		for dir: Vector2 in [Vector2.UP, Vector2.LEFT, Vector2.RIGHT]:
-			var box := Rect2(c + dir * reach - Vector2(arm, arm) * 0.5, Vector2(arm, arm))
+		var x0 := (icon.size.x - side) * 0.5
+		var gap := maxf(1.0, 4.0 * k)
+		var boost_h := roundf(62.0 * k)
+		var key_w := (side - gap) * 0.5
+		var key_h := roundf(152.0 * k) - boost_h - gap
+		var keys := {
+			Vector2.UP: Rect2(x0, 0.0, side, boost_h),
+			Vector2.LEFT: Rect2(x0, boost_h + gap, key_w, key_h),
+			Vector2.RIGHT: Rect2(x0 + key_w + gap, boost_h + gap, key_w, key_h),
+		}
+		for dir: Vector2 in keys:
 			var on: bool = dir in lit
 			var sb := StyleBoxFlat.new()
-			var lit_color := Palette.GOLD if dir == Vector2.UP else tint
-			sb.bg_color = lit_color if on else Color(Palette.SURFACE, 0.85)
+			if dir == Vector2.UP:
+				sb.bg_color = Palette.GOLD if on else Color(Palette.SURFACE, 0.85)
+			else:
+				sb.bg_color = tint if on else Palette.SURFACE.lerp(tint, 0.3)
 			sb.border_color = Palette.INK
 			sb.set_border_width_all(1)
-			sb.set_corner_radius_all(int(arm * 0.28))
+			sb.border_width_bottom = 2   # the lip
+			sb.set_corner_radius_all(int(maxf(2.0, 12.0 * k)))
 			sb.anti_aliasing = true
-			icon.draw_style_box(sb, box)
+			icon.draw_style_box(sb, keys[dir])
 	)
 	return icon
 

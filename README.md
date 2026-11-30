@@ -67,13 +67,35 @@ The car accelerates by itself from GO: there is no throttle, brake, drift or rev
 | **R** | restart, when the car is stuck and the RESTART button is up |
 | **H** | hide / show the controls legend (remembered) |
 
+**Every button has a key too**, shown as a small key cap on the button's corner (keyboard only;
+the caps hide on touch):
+
+| Screen | Keys |
+|--------|------|
+| Main menu | **Enter** Play · **C** Casual · **L** Leaderboard · **H** How to Play · **S** Settings · **Q** Quit (desktop app) · **Esc** closes Settings |
+| Level screen | **1-7** race that level · **E / M / H** casual car speed · **Esc** back |
+| Today's Circuit (Reddit) | **Enter** drive · **H** How to Play · **C** Casual · **Esc** back |
+| How to Play | **Enter** / **→** next · **←** back · **Esc** leave |
+| Leaderboard | **← / →** switch board · **R** refresh · **Esc** back |
+| Pause | **Esc** (or **P**) resume · **R** restart · **M** menu |
+| Results | **Enter** next level (on Reddit: leaderboard) · **R** retry · **M** menu |
+| Game over | **Enter** or **R** retry · **M** menu |
+
+R mid-race only restarts from the pause menu or a stuck car, so a stray press can't throw a run
+away. Reddit's SHARE / COMMENT / JOIN, log-in and flair buttons have no key: they act as you on
+Reddit, so they only take a click.
+
 Restart and "next level" are on the pause and results screens. During a keyboard race the same
 list sits on the screen as a strip of **key caps** (none on touch, where it would cover the road).
 It is built by `HudStyle.controls_legend()` in `ui/hud_style.gd`. **How to Play** is pictures, not
-sentences: four tiles (FRONT, REAR, SPIN TURN, SIDEWAYS), each a little car with its wheels
-turned, the keys or pads that do it and its name, then "AUTO GAS - JUST STEER", "5 WALL HITS =
-OUT" and the boost. On touch the pads are drawn like the real ones: the red or gold ring round
-its three arms, with the arm to press lit.
+sentences: seven cards stepped through with NEXT (or a tap on the card): FRONT, REAR, SPIN TURN,
+SIDEWAYS and BOOST, each a little car doing the move on a night road with the keys or pads that
+do it and two or three words; then **TIPS** (front + rear opposite ways = a tighter turn; turning
+slows you down, shown by a car taking a hairpin) and **RULES** (auto gas, 5 wall hits = out,
+pause). On touch the pads are drawn like the real ones: three touching keys (steer left and
+right, BOOST across the top), with the key to press lit. It comes up by itself in front of your **first race**, on every
+device (Reddit too); LET'S DRIVE on its last card starts that race. After that it is behind
+How to Play on the menu and on Today's Circuit.
 
 ### Controls (touch)
 
@@ -81,23 +103,23 @@ Two thumb pads appear at the bottom of the screen on a phone, in a browser that 
 touchscreen, on any device the moment you touch the screen, or when you click a phone-shaped window
 with the mouse (a desktop browser's mobile view; the mouse then presses one pad at a time).
 Pressing a key hides them again. They are two big pads that stay put in the bottom corners,
-lifted a little off the edge where a thumb rests, each with a left and a right arm and a gold
-BOOST arm on top: press the arm you want, like a key. A press reaches the car on the very next
-physics step.
+lifted a little off the edge where a thumb rests, each three big keys that touch: steer left and
+steer right side by side and a gold BOOST key across the top of both. Press the key you want. A
+press reaches the car on the very next physics step.
 
 | Gesture | Action |
 |---------|--------|
 | **Left pad** left / right | steer **front** wheels (full lock, like A / D) |
 | **Right pad** left / right | steer **rear** wheels (full lock, like ← / →) |
-| **BOOST** arm on either pad | one boost (like W / ↑); gold = ready, it fills back up after |
+| **BOOST** key on either pad | one boost (like W / ↑); gold = ready, it fills back up after |
 | **II** button (top right) | pause |
 | **RESTART** button | appears under the car when it is stuck |
 
 The pads are true multi-touch (`scripts/touch_controls.gd`) fixed buttons: a finger presses the
-arm it is on, measured from the pad's centre, so a thumb between BOOST and the left arm boosts
-and steers at once, and sliding round the pad changes the arms. Pressed arms sink and light
-up. The
-thresholds are constants at the top of that script.
+key it is on, measured from the pad's own place, so a thumb on the seam under BOOST boosts and
+steers at once, a finger slid off the pad keeps the nearest key, and sliding across the pad
+changes the keys. Pressed keys sink and light up. The sizes are constants at the top of that
+script.
 
 ### Screen sizes
 
@@ -119,7 +141,7 @@ the window is resized across the two.
   **sparks**, and a counted hit bursts sparks and bits and **shakes** the screen. Fast, the
   tail lights leave red **light trails** and **speed lines** stream past (`scripts/car_fx.gd`,
   with a sound for each: boost, crash, scrape).
-- **Boost:** press **W** or **↑** (or a pad's BOOST arm) on a straight: one burst past your
+- **Boost:** press **W** or **↑** (or a pad's BOOST key) on a straight: one burst past your
   normal top speed that empties the meter, which refills in about 5 s, and the camera pulls out
   as you surge.
 - **Stuck?** With no reverse, a car pinned against a wall for 3 s gets a **RESTART** button
@@ -171,7 +193,17 @@ the window is resized across the two.
   godot --headless --path . -s tools/daily_tracks.gd -- --merge <dir>
   ```
   then re-run `npm run export:godot` in `reddit/`. Days past the bank fall back to the
-  hand-made level of their weekday.
+  hand-made level of their weekday. To remake one weekday after changing its `TIERS` entry
+  (Monday's, 2026-11-30: a sweep and one shallow hairpin, still the widest road and slowest car),
+  make only that tier and put those days into the bank, keeping the rest:
+  ```bash
+  godot --headless --fixed-fps 60 --path . -s tools/daily_tracks.gd -- --days 1-735 --tier 1 --out <dir>
+  godot --headless --path . -s tools/daily_tracks.gd -- --merge <dir> --onto-bank
+  ```
+  and change `BOARD_TAG` in `reddit/src/server/daily.ts`, since those days' circuits changed.
+  The server's copy carries each day's medal times too (its record of players' medals, and
+  the floor under a believable time); `--merge <empty dir> --onto-bank` rewrites both files
+  from the bank without making any day again.
 
   | Level | Road | Top speed | Character |
   |---|---|---|---|
@@ -194,11 +226,12 @@ the window is resized across the two.
 - **Five strikes.** Every new touch of a wall is counted across the whole race (one scrape or
   bounce is one touch; `car.gd` decides, see `WALL_*` constants). The HUD shows five **WALL
   HITS** pips. Hits 1-4 flash the screen edge red with a warning; hit 5 is **GAME OVER**:
-  nothing is saved and the next level stays locked. The limit is `MAX_WALL_TOUCHES` in `game.gd`
-  (How to Play and the level screen read it from there).
+  nothing is saved and the next level stays locked. The limit is `MAX_WALL_TOUCHES` in
+  `game_data.gd` (the race, How to Play and the level screen all read it from there).
 - **Start lights** begin each race: three lamps light red with the 3-2-1 beeps and all go green
-  on GO. The HUD shows **Lap x/3**, a lap timer, total time,
-  **best lap** (flashes on a new best), a **radial speedometer** gauge, a **boost meter**, a live
+  on GO. Through the countdown the screen shows only the timer bar, the mini map and the lights;
+  the rest fades in on GO. The HUD shows **Lap x/3**, a lap timer, total time, the wall hits,
+  a **radial speedometer** gauge, a **boost meter**, a live
   **+/- split delta** vs your best lap (green = ahead, red = behind), and an **arrow to the next gate** (handy since
   the camera rotates with the car). The camera is zoomed in, so a **mini map** (bottom left on a
   desktop, top right on a phone) shows
@@ -325,9 +358,9 @@ npm run dev            # devvit playtest: uploads and installs to your test subr
 ```
 
 The touch controls have their own headless test, run from the project root:
-`godot --headless --fixed-fps 60 --path . -s tests/touch_test.gd` (steering, the BOOST arms,
+`godot --headless --fixed-fps 60 --path . -s tests/touch_test.gd` (steering, the BOOST keys,
 the car driving itself, one boost a press, RESTART when stuck, pause, leaving mid-race pausing
-it, the newcomer's moves hint, the portrait/landscape
+it, the bare countdown (timer, mini map and lights only), the portrait/landscape
 switch, and the mouse pressing the pads in a phone-shaped window). The track geometry has one too:
 `godot --headless --path . -s tests/track_test.gd` (no folded edges, no over-tight bends, the
 road never running into itself, gates and start slot on the road, and every boost pad on the
@@ -344,7 +377,13 @@ burst a press that refills in `boost_recharge`, and casual's EASY / HARD move th
 their factor without changing how long it takes to get there). And the Reddit path against a stand-in
 server: `godot --headless --fixed-fps 60 --path . -s tests/leaderboard_test.gd` (the day's
 generated circuit loading, the WEEK and TODAY boards, the results card's place, streak, flair,
-SHARE / COMMENT / JOIN and LOG IN).
+SHARE / COMMENT / JOIN and LOG IN). And the keyboard shortcuts:
+`godot --headless --fixed-fps 60 --path . -s tests/keys_test.gd` (real key presses through the
+menus, Settings, How to Play, the level screens, Pause, Results, Game Over and the stuck RESTART;
+a dialog's keys shadow the screen behind it; the caps hide on touch). And the smoothness on a
+fast screen: `godot --headless --fixed-fps 144 --path . -s tests/smooth_test.gd` (at 144 frames
+a second the view moves on every frame by an even amount, though physics steps 60 times a
+second: the car and its camera are drawn between steps, and nothing else is).
 
 - **Why a custom loader:** Reddit's web view blocks inline `<script>`/`<style>`, which Godot's
   default `index.html` uses. `tools/export-godot.mjs` discards that page and keeps only the engine
@@ -361,7 +400,9 @@ SHARE / COMMENT / JOIN and LOG IN).
   expanded, and only then is the engine downloaded. The game opens on Today's Circuit.
 - **Engine download:** the export also writes `index.wasm.gz` (37.7 MB -> 9.7 MB), and
   `src/client/engine-files.ts` unzips it in the browser as it arrives and keeps it in the Cache
-  API per build, so a returning player downloads nothing. While it loads, a small tyre rolls
+  API, so a returning player downloads nothing. The engine and the game (`index.pck`) are cached
+  apart, each under a hash of itself, so after an update a returning player downloads only the
+  ~1 MB game, not the 10 MB engine again. While it loads, a small tyre rolls
   along the loading bar; the game then opens behind the same striped curtain it uses between
   screens (`scripts/transition.gd`). The plain `index.wasm` stays as the
   fallback for browsers without `DecompressionStream`.
@@ -406,4 +447,6 @@ The handling is a **sim-ish slip-angle (bicycle) model** in `scripts/car.gd`. Se
 
 Speed bleeds in corners naturally (no artificial cap). Per-level top speed and acceleration come
 from the `LEVELS` table in `scripts/game_data.gd` (they override the Car's defaults at the start
-of each race). Regenerate the sound effects any time with `python tools/generate_sfx.py`.
+of each race). Regenerate the sound effects any time with `python tools/generate_sfx.py`. The
+engine is a modelled racing V8 made at four rpms (`audio/engine_0..3.wav`); `engine_audio.gd`
+crossfades them as the car speeds up, louder pulling away, and revs it on the start lights.

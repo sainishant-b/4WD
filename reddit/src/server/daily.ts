@@ -1,7 +1,9 @@
 // Daily Circuit rules: which day a moment belongs to, which circuit is that
 // day's (a new generated one every day, its difficulty set by the weekday:
 // Monday the easiest, Sunday the hardest), the two leaderboards (the day's
-// times, and the week's championship) and each player's streak. Every time on
+// times, and the week's championship), each player's streak and record (the
+// medals on each circuit, the days and weeks won), the week strip and podium
+// recap the post shows, and how fast a time may believably be. Every time on
 // them is a ranked race: ONE lap (the game's casual 3-lap races are never sent).
 //
 // No Devvit imports here on purpose: everything takes a `Store`, which Devvit's
@@ -9,12 +11,15 @@
 
 import type {
   Board,
+  Career,
   CircuitShape,
   InitResponse,
   LeaderboardResponse,
+  Medal,
   Row,
   RunResponse,
   Streak,
+  WeekDay,
 } from '../shared/api.ts';
 import { circuitShape } from './circuit-shape.ts';
 import { DAILY_TRACKS } from './daily-tracks.ts';
@@ -65,6 +70,13 @@ const MAX_ROWS = 50;
 /** Sanity bounds on a reported race time; the client is not trusted. */
 const MIN_TIME_MS = 5_000;
 const MAX_TIME_MS = 30 * 60_000;
+/**
+ * The fastest believable time on a generated circuit, as a share of its gold
+ * time (2026-11-30: any time over 5 s was taken, so one made-up request could
+ * top every board). Gold is a bot's lap +10%, and the bot never boosts, but no
+ * driver averages twice its speed: the cars' top speed caps it.
+ */
+export const FLOOR_OF_GOLD = 0.5;
 /** Day boards and streaks are dropped after this long without activity. */
 export const RETENTION_SECONDS = 90 * 24 * 60 * 60;
 
@@ -112,11 +124,39 @@ export function levelOfDay(day: number): number {
   return LEVEL_IDS[weekdayOf(day) % LEVEL_IDS.length] as number;
 }
 
+/** `day`'s generated circuit's medal times in ms (gold, silver, bronze), or null. */
+function medalTimesOf(day: number): [number, number, number] | null {
+  if (!hasDailyTrack(day)) return null;
+  const row = DAILY_TRACKS[day - 1] as (typeof DAILY_TRACKS)[number];
+  return [row[3] * 1000, row[4] * 1000, row[5] * 1000];
+}
+
+/** The medal `timeMs` wins on `day`'s circuit, as the game awards it (null past the generated days). */
+export function medalOf(day: number, timeMs: number): Medal | null {
+  const times = medalTimesOf(day);
+  if (!times) return null;
+  if (timeMs <= times[0]) return 'gold';
+  if (timeMs <= times[1]) return 'silver';
+  if (timeMs <= times[2]) return 'bronze';
+  return null;
+}
+
+/** The fastest time the server takes on `day`'s circuit (see FLOOR_OF_GOLD). */
+export function minTimeOf(day: number): number {
+  const times = medalTimesOf(day);
+  return times ? Math.max(MIN_TIME_MS, Math.round(times[0] * FLOOR_OF_GOLD)) : MIN_TIME_MS;
+}
+
+/** Outlines already worked out (easing a hard day's bends takes some milliseconds). */
+const shapes = new Map<number, CircuitShape>();
+
 /** `day`'s generated circuit's outline for the splash, or null. */
 export function circuitOfDay(day: number): CircuitShape | null {
   if (!hasDailyTrack(day)) return null;
-  const [tier, topSpeed, roadWidth, waypoints] = DAILY_TRACKS[day - 1] as (typeof DAILY_TRACKS)[number];
-  return circuitShape({
+  const known = shapes.get(day);
+  if (known) return known;
+  const [tier, topSpeed, roadWidth, , , , waypoints] = DAILY_TRACKS[day - 1] as (typeof DAILY_TRACKS)[number];
+  const shape = circuitShape({
     id: DAILY_ID_BASE + day,
     name: `Circuit #${day}`,
     laps: 1,
@@ -126,6 +166,8 @@ export function circuitOfDay(day: number): CircuitShape | null {
     roadWidth,
     waypoints,
   });
+  shapes.set(day, shape);
+  return shape;
 }
 
 /** The week `day` belongs to: 0 for days 1-7 (a Monday to a Sunday), and so on. */
@@ -163,14 +205,17 @@ export function dayFromPostData(postData: unknown, nowMs: number): number {
 // from 2026-11-22 (roads 30% wider, cars 20% slower, boost pads), then `grip`
 // from 2026-11-23 (the steering fix), then `auto` from 2026-11-25 (the car
 // drives itself), then `daily` from 2026-11-27 (a generated circuit every day;
-// the level and overall boards went, the week's championship came). Change the
-// tag when the circuits or the car's speed change for everyone.
-const BOARD_TAG = 'daily';
+// the level and overall boards went, the week's championship came), then
+// `daily2` from 2026-11-30 (every Monday's circuit made again, harder). Change
+// the tag when the circuits or the car's speed change for everyone.
+const BOARD_TAG = 'daily2';
 const dayKey = (day: number) => `${BOARD_TAG}:board:${day}`;
 /** A player's streak, and their streak-flair choice (see flair.ts). */
 export const playerKey = (name: string) => `player:${name}`;
 /** Holds the post id once a day's post exists, so it is only created once. */
 export const dayPostKey = (day: number) => `daypost:${day}`;
+/** Set once `day`'s winner (and, on a Sunday, the week's) has been counted. */
+const talliedKey = (day: number) => `${BOARD_TAG}:tallied:${day}`;
 
 function rowsLimit(limit: number): number {
   return Math.max(1, Math.min(MAX_ROWS, Math.floor(limit) || TOP_COUNT));
@@ -240,7 +285,7 @@ async function weekDoneOf(store: Store, day: number, username: string | null): P
   return scores.filter((s) => s !== undefined).length;
 }
 
-export type PlayerRecord = {
+export type PlayerRecord = Career & {
   streak: number;
   best: number;
   lastDay: number;
@@ -251,21 +296,94 @@ export type PlayerRecord = {
 
 export async function readPlayer(store: Store, username: string): Promise<PlayerRecord> {
   const raw = await store.hGetAll(playerKey(username));
+  const count = (field: string): number => Number(raw[field] ?? 0) || 0;
   return {
-    streak: Number(raw.streak ?? 0) || 0,
-    best: Number(raw.best ?? 0) || 0,
-    lastDay: Number(raw.lastDay ?? 0) || 0,
+    streak: count('streak'),
+    best: count('best'),
+    lastDay: count('lastDay'),
     flairOn: raw.flair === '1',
     joined: raw.joined === '1',
+    days: count('days'),
+    gold: count('gold'),
+    silver: count('silver'),
+    bronze: count('bronze'),
+    wins: count('wins'),
+    weeks: count('weeks'),
   };
+}
+
+function careerOf(player: PlayerRecord): Career {
+  const { days, gold, silver, bronze, wins, weeks } = player;
+  return { days, gold, silver, bronze, wins, weeks };
+}
+
+/** Adds one to a player's `field` (`wins` or `weeks`). */
+async function countFor(store: Store, username: string, field: 'wins' | 'weeks'): Promise<void> {
+  const player = await readPlayer(store, username);
+  await store.hSet(playerKey(username), { [field]: String(player[field] + 1) });
+  await store.expire(playerKey(username), RETENTION_SECONDS);
+}
+
+/**
+ * At the end of `day` (when the next day's post goes up): counts its winner's
+ * day win and, if it was a Sunday, the week champion's week. Once per day.
+ */
+export async function tallyDay(store: Store, day: number): Promise<void> {
+  if (day < 1 || (await store.get(talliedKey(day)))) return;
+  await store.set(talliedKey(day), '1');
+  await store.expire(talliedKey(day), RETENTION_SECONDS);
+  const [winner] = await store.zRange(dayKey(day), 0, 0, { by: 'rank' });
+  if (winner) await countFor(store, winner.member, 'wins');
+  if (weekdayOf(day) === 6) {
+    const champion = (await readWeekBoard(store, day, null, 1)).top[0];
+    if (champion) await countFor(store, champion.name, 'weeks');
+  }
+}
+
+/**
+ * What the pinned comment on `day`'s post recalls: the day before's top three
+ * and, on a Monday, the week before's top three in the championship.
+ */
+export type Recap = {
+  /** The day before's circuit number, and its podium (empty when nobody raced it). */
+  day: number;
+  podium: Row[];
+  /** Last week's championship top three; only on a Monday. */
+  champions: Row[];
+};
+
+export async function recapOf(store: Store, day: number): Promise<Recap | null> {
+  const before = day - 1;
+  if (before < 1) return null;
+  const podium = (await readDayBoard(store, before, null, 3)).top;
+  const champions = weekdayOf(day) === 0 ? (await readWeekBoard(store, before, null, 3)).top : [];
+  return podium.length || champions.length ? { day: before, podium, champions } : null;
+}
+
+const SHORT_DAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const;
+
+/** `day`'s week for the splash's strip: the viewer's time and medal on each day, and its post. */
+async function weekStripOf(store: Store, day: number, username: string | null, today: number): Promise<WeekDay[]> {
+  const days = weekDays(day);
+  const [posts, times] = await Promise.all([
+    Promise.all(days.map((d) => store.get(dayPostKey(d)))),
+    Promise.all(days.map((d) => (username ? store.zScore(dayKey(d), username) : Promise.resolve(undefined)))),
+  ]);
+  return days.map((d, i) => {
+    const timeMs = times[i] ?? null;
+    return {
+      day: d,
+      weekday: SHORT_DAYS[i] as string,
+      timeMs,
+      medal: timeMs === null ? null : medalOf(d, timeMs),
+      postId: posts[i] ?? null,
+      ahead: d > today,
+    };
+  });
 }
 
 async function flairOnFor(store: Store, username: string | null): Promise<boolean> {
   return username ? (await readPlayer(store, username)).flairOn : false;
-}
-
-async function joinedFor(store: Store, username: string | null): Promise<boolean> {
-  return username ? (await readPlayer(store, username)).joined : false;
 }
 
 /** A streak is alive if its latest finish was today or yesterday. */
@@ -285,13 +403,13 @@ export async function getInit(
   nowMs: number,
 ): Promise<InitResponse> {
   const today = dayOf(nowMs);
-  const [board, streak, weekDone, flairOn, joined] = await Promise.all([
+  const [board, player, weekDone, week] = await Promise.all([
     readDayBoard(store, day, username),
-    streakOf(store, username, today),
+    username ? readPlayer(store, username) : Promise.resolve(null),
     weekDoneOf(store, day, username),
-    flairOnFor(store, username),
-    joinedFor(store, username),
+    weekStripOf(store, day, username, today),
   ]);
+  const streak: Streak = player ? visibleStreak(player, today) : { current: 0, best: 0 };
   return {
     day,
     seed: seedOf(day),
@@ -307,9 +425,11 @@ export async function getInit(
     top: board.top,
     weekDone,
     nextCircuitInMs: msUntilNextDay(nowMs),
-    flairOn,
-    joined,
+    flairOn: player?.flairOn ?? false,
+    joined: player?.joined ?? false,
     subreddit: '',   // filled in by the caller (the subreddit comes from Devvit's context)
+    week,
+    career: player ? careerOf(player) : null,
   };
 }
 
@@ -332,11 +452,12 @@ export async function getLeaderboard(
   };
 }
 
-export function isValidTime(timeMs: unknown): timeMs is number {
+/** True for a time the server believes on `day`'s circuit (see minTimeOf). */
+export function isValidTime(timeMs: unknown, day: number): timeMs is number {
   return (
     typeof timeMs === 'number' &&
     Number.isFinite(timeMs) &&
-    timeMs >= MIN_TIME_MS &&
+    timeMs >= minTimeOf(day) &&
     timeMs <= MAX_TIME_MS
   );
 }
@@ -345,8 +466,9 @@ export function isValidTime(timeMs: unknown): timeMs is number {
  * Records a finished race on `levelId`, which must be `day`'s circuit (a
  * Reddit post races only its day's). The day board keeps the player's best
  * time; the streak advances on the first finish of the current day only, so
- * replaying an old post never extends it. The week's championship is worked
- * out from the day boards when read.
+ * replaying an old post never extends it. The player's record counts the
+ * circuit on its first finish and keeps one medal per circuit, its best. The
+ * week's championship is worked out from the day boards when read.
  */
 export async function submitRun(
   store: Store,
@@ -358,7 +480,7 @@ export async function submitRun(
 ): Promise<RunResponse> {
   const today = dayOf(nowMs);
   const valid =
-    username !== null && username !== '' && isValidTime(timeMs) && levelId === levelOfDay(day) && day <= today;
+    username !== null && username !== '' && isValidTime(timeMs, day) && levelId === levelOfDay(day) && day <= today;
 
   let improved = false;
   let player: PlayerRecord | null = null;
@@ -374,15 +496,27 @@ export async function submitRun(
       await store.expire(key, RETENTION_SECONDS);
     }
     player = await readPlayer(store, name);
+    const changed: Partial<Record<'days' | Medal | 'streak' | 'best' | 'lastDay', number>> = {};
+    if (improved) {
+      if (dayBest === undefined) changed.days = player.days + 1;
+      const was = dayBest === undefined ? null : medalOf(day, dayBest);
+      const won = medalOf(day, time);
+      if (was !== won) {
+        if (was) changed[was] = player[was] - 1;
+        if (won) changed[won] = player[won] + 1;
+      }
+    }
     if (day === today && player.lastDay !== today) {
-      player.streak = player.lastDay === today - 1 ? player.streak + 1 : 1;
-      player.best = Math.max(player.best, player.streak);
-      player.lastDay = today;
-      await store.hSet(playerKey(name), {
-        streak: String(player.streak),
-        best: String(player.best),
-        lastDay: String(player.lastDay),
-      });
+      changed.streak = player.lastDay === today - 1 ? player.streak + 1 : 1;
+      changed.best = Math.max(player.best, changed.streak);
+      changed.lastDay = today;
+    }
+    if (Object.keys(changed).length) {
+      Object.assign(player, changed);
+      await store.hSet(
+        playerKey(name),
+        Object.fromEntries(Object.entries(changed).map(([field, value]) => [field, String(value)])),
+      );
     }
     await store.expire(playerKey(name), RETENTION_SECONDS);
   }

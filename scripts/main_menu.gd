@@ -3,6 +3,8 @@ extends Control
 ## Reddit, Today's Circuit), Casual -> every map for three laps with no wall-hit
 ## limit, Leaderboard, How to Play, Settings (volume), Quit. UI is built in code by `_build()`, which runs again when
 ## `Layout` flips, so the same screen fits a desktop window and a portrait phone.
+## Keys (UiFeel.bind_key, caps on the buttons): Enter Play, C Casual,
+## L Leaderboard, H How to Play, S Settings, Q Quit; Esc closes Settings.
 ## Styling comes from the design-system theme
 ## (res://ui/fourwd_theme.tres) + Palette tokens: gold primary CTA,
 ## red-orange secondary, cream ghost, red danger, on a cream card over the
@@ -22,12 +24,7 @@ func _ready() -> void:
 		else:
 			Game.goto_level_select.call_deferred(false)
 		return
-	# First launch elsewhere: show the how-to-play slide before the menu. (On
-	# Reddit it waits behind Today's Circuit's How to Play button instead.)
-	# Both switch at once: the opening curtain is still over the screen.
-	if not Game.has_seen_instructions() and not Reddit.is_available():
-		Game.goto_instructions.call_deferred(false)
-		return
+	# (How to Play comes up in front of the first race: Game.start_level.)
 	Layout.changed.connect(_rebuild)
 	_build()
 
@@ -84,19 +81,19 @@ func _build() -> void:
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 14)
 	card.add_child(vb)
-	_add_button(vb, "Play", _on_play)                       # gold primary
-	_add_button(vb, "Casual", _on_casual, "ButtonSecondary")
-	_add_button(vb, "Leaderboard", _on_leaderboard, "ButtonSecondary")
-	_add_button(vb, "How to Play", _on_howto, "ButtonGhost")
-	_add_button(vb, "Settings", _on_settings, "ButtonGhost")
+	_add_button(vb, "Play", _on_play, "", KEY_ENTER)                       # gold primary
+	_add_button(vb, "Casual", _on_casual, "ButtonSecondary", KEY_C)
+	_add_button(vb, "Leaderboard", _on_leaderboard, "ButtonSecondary", KEY_L)
+	_add_button(vb, "How to Play", _on_howto, "ButtonGhost", KEY_H)
+	_add_button(vb, "Settings", _on_settings, "ButtonGhost", KEY_S)
 	# A browser tab (and a Reddit post) cannot be quit from inside the game.
 	if not OS.has_feature("web"):
-		_add_button(vb, "Quit", _on_quit, "ButtonDanger")
+		_add_button(vb, "Quit", _on_quit, "ButtonDanger", KEY_Q)
 
 	_build_settings_overlay()
 
 
-func _add_button(parent: Node, text: String, cb: Callable, variation := "") -> Button:
+func _add_button(parent: Node, text: String, cb: Callable, variation := "", key := KEY_NONE) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(300, 56) if Layout.portrait else Vector2(280, 52)
@@ -105,6 +102,8 @@ func _add_button(parent: Node, text: String, cb: Callable, variation := "") -> B
 		b.theme_type_variation = variation
 	b.pressed.connect(cb)
 	parent.add_child(b)
+	if key != KEY_NONE:
+		UiFeel.bind_key(b, [key])
 	return b
 
 
@@ -113,6 +112,7 @@ func _build_settings_overlay() -> void:
 	_settings_overlay = Control.new()
 	_settings_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_settings_overlay.visible = false
+	_settings_overlay.add_to_group(UiFeel.MODAL_GROUP)   # open: only Back takes a key
 	add_child(_settings_overlay)
 
 	var scrim := ColorRect.new()
@@ -166,6 +166,7 @@ func _build_settings_overlay() -> void:
 	back.custom_minimum_size = Vector2(0, 48)
 	back.pressed.connect(func(): _settings_overlay.visible = false)
 	vb.add_child(back)
+	UiFeel.bind_key(back, [KEY_ESCAPE])
 
 
 func _on_play() -> void:

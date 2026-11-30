@@ -267,9 +267,11 @@ func _run() -> void:
 		and hud._join_btn.text == "JOIN r/fourwd_test", hud._join_btn.text)
 	hud._share_btn.pressed.emit()
 	await _frames(2)
-	_check("SHARE opens Reddit's share sheet with the time and the place", _page_calls.size() == 1
+	_check("SHARE opens Reddit's share sheet with the medal, the time and the place", _page_calls.size() == 1
 		and _page_calls[-1][0] == "share" and String(_page_calls[-1][1][1]).contains("1:01.50")
-		and String(_page_calls[-1][1][1]).contains("#3 of 41 today"), str(_page_calls))
+		and String(_page_calls[-1][1][1]).contains("#3 of 41 today")
+		and String(_page_calls[-1][1][1]).begins_with(hud.MEDAL_EMOJI.get(hud._last_medal, "🏁") + " I drove"),
+		str(_page_calls))
 	hud._comment_btn.pressed.emit()
 	await _frames(2)
 	_check("COMMENT only opens the page's sheet (the player confirms there)",

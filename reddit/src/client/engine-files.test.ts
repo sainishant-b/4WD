@@ -47,7 +47,7 @@ class FakeCaches {
 type Files = Record<string, Uint8Array | number>;
 
 /** Installs a fake window.fetch over `files` (a number = that HTTP status) and the shim. */
-function setUp(files: Files, options: { caches?: FakeCaches | null; unzip?: boolean } = {}) {
+function setUp(files: Files, options: { caches?: FakeCaches | null; unzip?: boolean; game?: string } = {}) {
   const requests: string[] = [];
   const fakeWindow = {
     fetch: async (input: unknown): Promise<Response> => {
@@ -72,7 +72,7 @@ function setUp(files: Files, options: { caches?: FakeCaches | null; unzip?: bool
     DecompressionStream: options.unzip === false ? undefined : decompression,
   });
   try {
-    serveEngineFiles('v2');
+    serveEngineFiles('v2', options.game ?? 'g2');
   } finally {
     Object.assign(globalThis, { DecompressionStream: decompression });
   }
@@ -143,9 +143,22 @@ test('a damaged cached engine is forgotten, so the next start downloads it again
   assert.equal(cache.files.has('index.wasm.gz'), false);
 });
 
+test('a new build of the game downloads only index.pck, not the engine', async () => {
+  const caches = new FakeCaches();
+  await (await caches.open('fws-engine-v2')).put('index.wasm.gz', new Response(WASM_GZ.slice()));
+  await (await caches.open('fws-game-g1')).put('index.pck', new Response(new Uint8Array([9, 9])));
+  const { requests, load } = setUp({ 'index.wasm.gz': WASM_GZ, 'index.pck': PCK }, { caches, game: 'g2' });
+  assert.deepEqual((await load('index.wasm')).bytes, WASM);
+  assert.deepEqual((await load('index.pck')).bytes, PCK);
+  await settle();
+  assert.deepEqual(requests, ['index.pck']);
+  assert.deepEqual((await caches.keys()).sort(), ['fws-engine-v2', 'fws-game-g2']);
+});
+
 test('other requests pass through and older engine caches are deleted', async () => {
   const caches = new FakeCaches();
   await caches.open('fws-engine-v1');
+  await caches.open('fws-game-g1');
   await caches.open('someone-else');
   const { requests, fetch } = setUp({ 'splash.js': PCK, 'index.wasm': WASM }, { caches });
   await fetch('splash.js');

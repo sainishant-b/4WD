@@ -171,8 +171,13 @@ func _menus(prefix: String) -> void:
 	await _shot(prefix + "-settings")
 	for spec in [["Instructions", "how-to-play"], ["LevelSelect", "level-select"]]:
 		change_scene_to_file("res://scenes/%s.tscn" % spec[0])
-		await _frames(6)
+		await _frames(30)   # How to Play: the car part way through its move
 		await _shot("%s-%s" % [prefix, spec[1]])
+		if spec[0] == "Instructions":
+			current_scene._step = current_scene.CARDS.size() - 2   # TIPS
+			current_scene._show()
+			await _frames(110)   # into the hairpin
+			await _shot(prefix + "-how-to-play-tips")
 	_game.casual = true   # the casual list: every map, three laps
 	change_scene_to_file("res://scenes/LevelSelect.tscn")
 	await _frames(6)
@@ -229,10 +234,7 @@ func _run() -> void:
 		await _frames(1)   # the opening curtain, which waits for a first scene
 	_touch(5, Vector2(200, 300), true)      # any touch switches the UI to touch mode
 	_touch(5, Vector2(200, 300), false)
-	# A newcomer's moves hint under the car (only a save with fewer than two
-	# finishes shows it in play); gone again before GO.
-	current_scene.get_node("HUD").show_moves_hint(1.4)
-	await _frames(70)
+	await _frames(70)   # the start: timer, mini map and lights only
 	await _shot("mobile-countdown")
 	while current_scene._state == current_scene.State.COUNTDOWN:
 		await _frames(1)                    # GO: the car drives itself from here

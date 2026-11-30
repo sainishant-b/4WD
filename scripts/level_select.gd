@@ -18,8 +18,10 @@ extends Control
 ##
 ## `_build()` runs again when `Layout` flips, and on Reddit when the day's data
 ## arrives (it can land after the engine has started).
-
-const Race := preload("res://scripts/game.gd")   # for MAX_WALL_TOUCHES
+##
+## Keys (UiFeel.bind_key, caps on the buttons): 1-7 race that level (open ones
+## only), E / M / H pick the casual speed, Esc goes back; on Today's Circuit
+## Enter drives, H opens How to Play and C Casual.
 
 
 func _ready() -> void:
@@ -54,7 +56,7 @@ func _build() -> void:
 	# What this mode is, in a few words.
 	var rules := _line(
 		"3 LAPS  ·  NO WALL-HIT LIMIT  ·  JUST THE TIME" if Game.casual
-		else "1 LAP  ·  %d WALL HITS AND YOU'RE OUT" % Race.MAX_WALL_TOUCHES,
+		else "1 LAP  ·  %d WALL HITS AND YOU'RE OUT" % Game.MAX_WALL_TOUCHES,
 		14 if narrow else 16, Palette.TEXT_LIGHT)
 	rules.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	rules.offset_top = title.offset_bottom - 4.0
@@ -103,6 +105,7 @@ func _add_back() -> void:
 	back.offset_bottom = -24.0
 	back.pressed.connect(func(): Game.goto_menu())
 	add_child(back)
+	UiFeel.bind_key(back, [KEY_ESCAPE])
 
 
 ## Casual's car speed: SPEED, then EASY / MEDIUM / HARD side by side, the
@@ -126,6 +129,7 @@ func _speed_picker(narrow: bool) -> HBoxContainer:
 				Game.set_casual_speed(s)
 				_rebuild.call_deferred())
 		row.add_child(b)
+		UiFeel.bind_key(b, [OS.find_keycode_from_string(b.text.left(1))])   # E / M / H
 	return row
 
 
@@ -311,6 +315,7 @@ func _drive_button(idx: int, narrow: bool) -> Button:
 	drive.custom_minimum_size = Vector2(0, 70 if narrow else 62)
 	drive.add_theme_font_size_override("font_size", font_size)
 	drive.pressed.connect(func(): Game.start_level(idx))
+	UiFeel.bind_key(drive, [KEY_ENTER])
 	var arrow := TextureRect.new()
 	arrow.texture = HudStyle.icon(HudStyle.ICON_ARROW, Palette.TEXT_ON_GOLD, 30, 3.2)
 	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -341,6 +346,7 @@ func _daily_buttons(narrow: bool, with_help: bool) -> HBoxContainer:
 	back.size_flags_stretch_ratio = 1.0
 	back.pressed.connect(func(): Game.goto_menu())
 	row.add_child(back)
+	UiFeel.bind_key(back, [KEY_ESCAPE])
 	if with_help:
 		var help := Button.new()
 		help.text = "?  HOW TO PLAY"
@@ -351,6 +357,7 @@ func _daily_buttons(narrow: bool, with_help: bool) -> HBoxContainer:
 		help.size_flags_stretch_ratio = 1.6
 		help.pressed.connect(func(): Game.goto_instructions())
 		row.add_child(help)
+		UiFeel.bind_key(help, [KEY_H])
 		var casual := Button.new()
 		casual.text = "CASUAL"
 		casual.theme_type_variation = "ButtonGhost"
@@ -360,6 +367,7 @@ func _daily_buttons(narrow: bool, with_help: bool) -> HBoxContainer:
 		casual.size_flags_stretch_ratio = 1.1
 		casual.pressed.connect(func(): Game.goto_casual())
 		row.add_child(casual)
+		UiFeel.bind_key(casual, [KEY_C])
 	return row
 
 
@@ -390,6 +398,8 @@ func _make_card(idx: int, narrow: bool) -> Button:
 	for state in ["normal", "hover", "pressed", "disabled"]:
 		card.add_theme_stylebox_override(state, HudStyle.card(state))
 	card.pressed.connect(func(): Game.start_level(idx))
+	if open and idx < 9:
+		UiFeel.bind_key(card, [KEY_1 + idx])   # added after the bar below, so drawn over it
 
 	# The colour bar, just inside the card's outline.
 	var bar := Panel.new()

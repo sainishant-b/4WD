@@ -18,8 +18,10 @@ extends Node2D
 ## Drawn once, moved every frame (2026-11-26, the user: a low frame rate on
 ## desktop). Every polygon a `_draw()` makes is a vertex buffer the renderer
 ## builds again on each redraw, which costs a lot through a browser's WebGL, so
-## nothing here redraws per frame: this node draws the suspension arms once,
-## the body (`_body`) is drawn once (again only when `braking` changes), each
+## nothing here redraws per frame: the suspension arms and the body (`_body`)
+## are each one `VectorMesh` (one draw call; the body's ~40 polygons and
+## outlines were ~70 draw calls before 2026-11-30, the user: "the frame is
+## dropping on phone"), the body built again only when `braking` changes, each
 ## wheel is its own node that turns with `rotation` (it redraws only its tread
 ## bars, plain rects), and the flame is drawn once at full length and
 ## stretched with `scale`.
@@ -64,7 +66,7 @@ var _tail_glow: Sprite2D
 var _flame_glow: Sprite2D
 var _flame: Node2D         # the exhaust flame, drawn at FLAME_REACH
 var _wheels: Array[Node2D] = []   # front left, front right, rear left, rear right
-var _body: Node2D          # wings, body and driver
+var _body: MeshInstance2D  # wings, body and driver, one mesh
 var _tread_shift := -1.0   # the treads' offset as last drawn
 var _drawn_braking := false
 
@@ -91,8 +93,15 @@ func _ready() -> void:
 		beam.use_parent_material = true
 		_beams.add_child(beam)
 
-	# Drawn in this order over the arms (this node's own drawing): flame,
-	# wheels, body, then the tail and flame glows on top.
+	# Drawn in this order: the arms, the flame, wheels, body, then the tail
+	# and flame glows on top.
+	var arms := VectorMesh.new()
+	for sx in [-1.0, 1.0]:
+		arms.stroke(PackedVector2Array([Vector2(sx * 6.0, -17.0), Vector2(sx * WHEEL_X, WHEEL_FRONT_Y)]), Palette.INK, 2.4)
+		arms.stroke(PackedVector2Array([Vector2(sx * 7.0, 19.0), Vector2(sx * WHEEL_X, WHEEL_REAR_Y)]), Palette.INK, 2.4)
+	var arms_node := MeshInstance2D.new()
+	arms_node.mesh = arms.build()
+	add_child(arms_node)
 	_flame = Node2D.new()
 	_flame.position = Vector2(0, FLAME_AT)
 	_flame.visible = false
@@ -105,8 +114,8 @@ func _ready() -> void:
 		wheel.draw.connect(_draw_wheel.bind(wheel))
 		add_child(wheel)
 		_wheels.append(wheel)
-	_body = Node2D.new()
-	_body.draw.connect(_draw_body)
+	_body = MeshInstance2D.new()
+	_body.mesh = _body_mesh()
 	add_child(_body)
 
 	_tail_glow = _glow_sprite(add, Vector2(0, 28), Vector2(56, 26), Color(Palette.DANGER, 0.25))
@@ -142,7 +151,7 @@ func _process(delta: float) -> void:
 			w.queue_redraw()
 	if braking != _drawn_braking:
 		_drawn_braking = braking
-		_body.queue_redraw()
+		_body.mesh = _body_mesh()
 
 	_flame.visible = flame > 0.01
 	if _flame.visible:
@@ -157,18 +166,13 @@ func set_air(height: float) -> void:
 
 
 ## The suspension arms, under the wheels and the body (drawn once).
-func _draw() -> void:
-	for sx in [-1.0, 1.0]:
-		draw_line(Vector2(sx * 6.0, -17.0), Vector2(sx * WHEEL_X, WHEEL_FRONT_Y), Palette.INK, 2.4, true)
-		draw_line(Vector2(sx * 7.0, 19.0), Vector2(sx * WHEEL_X, WHEEL_REAR_Y), Palette.INK, 2.4, true)
-
-
-func _draw_body() -> void:
-	var b := _body
+## Wings, body and driver as one mesh (see `VectorMesh`), in painting order.
+func _body_mesh() -> ArrayMesh:
+	var b := VectorMesh.new()
 	_shape(b, FRONT_WING, Palette.POP_DEEP)
 	for sx in [-1.0, 1.0]:   # gold end plates on the front wing
 		_shape(b, [Vector2(sx * 15.0, -30.5), Vector2(sx * 18.5, -30.5), Vector2(sx * 18.5, -26.5), Vector2(sx * 15.0, -26.5)], Palette.GOLD)
-		b.draw_rect(Rect2(sx * 10.0 - 2.0, -31.2, 4.0, 1.8), Palette.SURFACE)   # headlight
+		b.rect(Rect2(sx * 10.0 - 2.0, -31.2, 4.0, 1.8), Palette.SURFACE)   # headlight
 	_shape(b, NOSE, Palette.POP)
 	_shape(b, POD, Palette.POP_DEEP)
 	_fill(b, DECK, Palette.POP)
@@ -177,19 +181,20 @@ func _draw_body() -> void:
 	_fill(b, [Vector2(-1.4, -30), Vector2(1.4, -30), Vector2(1.9, -15), Vector2(-1.9, -15)], Palette.GOLD)   # nose stripe
 	_fill(b, [Vector2(-1.7, 8), Vector2(1.7, 8), Vector2(1.3, 21), Vector2(-1.3, 21)], Palette.GOLD)        # engine-cover stripe
 	_shape(b, COCKPIT, Palette.INK)
-	b.draw_circle(Vector2(0, -2.5), 3.8, Palette.GOLD, true, -1.0, true)                 # the driver's helmet
-	b.draw_circle(Vector2(0, -2.5), 3.8, Palette.INK, false, 1.2, true)
-	b.draw_rect(Rect2(-2.4, -5.6, 4.8, 1.6), Palette.INK)                                # visor
-	b.draw_circle(Vector2(-1.2, -1.4), 1.0, Color(Palette.TEXT_LIGHT, 0.7), true, -1.0, true)   # helmet glint
-	b.draw_line(Vector2(-3.8, -8.2), Vector2(3.8, -8.2), Color(Palette.TEXT_LIGHT, 0.35), 1.2, true)   # screen glint
+	b.circle(Vector2(0, -2.5), 3.8, Palette.GOLD)                                    # the driver's helmet
+	b.stroke(VectorMesh.circle_points(Vector2(0, -2.5), 3.8), Palette.INK, 1.2, true)
+	b.rect(Rect2(-2.4, -5.6, 4.8, 1.6), Palette.INK)                                 # visor
+	b.circle(Vector2(-1.2, -1.4), 1.0, Color(Palette.TEXT_LIGHT, 0.7), 0.5)          # helmet glint
+	b.stroke(PackedVector2Array([Vector2(-3.8, -8.2), Vector2(3.8, -8.2)]), Color(Palette.TEXT_LIGHT, 0.35), 1.2)   # screen glint
 
 	_shape(b, REAR_WING, Palette.INK)
 	_fill(b, [Vector2(-11, 23.4), Vector2(11, 23.4), Vector2(11, 25.4), Vector2(-11, 25.4)], Palette.POP)
 	var tail := Palette.DANGER if braking else Palette.DANGER_DEEP
 	for x in [-8.0, 0.0, 8.0]:
-		b.draw_rect(Rect2(x - 1.8, 26.2, 3.6, 1.6), tail)
+		b.rect(Rect2(x - 1.8, 26.2, 3.6, 1.6), tail)
 	for sx in [-1.0, 1.0]:
 		_fill(b, [Vector2(sx * 11.0, 22.0), Vector2(sx * 13.0, 22.0), Vector2(sx * 13.0, 28.5), Vector2(sx * 11.0, 28.5)], Palette.GOLD)
+	return b.build()
 
 
 ## One tyre, in its own node's space (the node turns it). Rects only: they
@@ -220,16 +225,12 @@ func _draw_flame() -> void:
 
 
 ## A filled shape with an INK outline (the outline also smooths its edges).
-func _shape(ci: CanvasItem, points: Array, color: Color) -> void:
+func _shape(b: VectorMesh, points: Array, color: Color) -> void:
 	var pts := PackedVector2Array(points)
-	ci.draw_colored_polygon(pts, color)
-	pts.append(pts[0])
-	ci.draw_polyline(pts, Palette.INK, OUTLINE, true)
+	b.fill(pts, color, 0.0)
+	b.stroke(pts, Palette.INK, OUTLINE, true)
 
 
-## A filled shape with a hairline of its own colour round it (smooth, no outline).
-func _fill(ci: CanvasItem, points: Array, color: Color) -> void:
-	var pts := PackedVector2Array(points)
-	ci.draw_colored_polygon(pts, color)
-	pts.append(pts[0])
-	ci.draw_polyline(pts, color, 0.8, true)
+## A filled shape with soft edges of its own colour (no outline).
+func _fill(b: VectorMesh, points: Array, color: Color) -> void:
+	b.fill(PackedVector2Array(points), color, 0.6)

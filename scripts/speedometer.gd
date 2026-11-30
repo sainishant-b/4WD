@@ -9,9 +9,11 @@ extends Control
 ##
 ## Nothing is redrawn as the speed changes (2026-11-26, the user: a low frame
 ## rate on desktop; rebuilding the gauge every frame cost ~2 ms through the
-## browser's WebGL). The dial is drawn on a resize, the value arc (`_arc`) is
-## drawn once at full sweep and `ARC_SHADER` hides the part past the speed,
-## and the glowing tip (`_tip`) is moved along it.
+## browser's WebGL). The dial is drawn on a resize, as one `VectorMesh` (its
+## discs, arc and ticks were ~20 draw calls before 2026-11-30, the user: "the
+## frame is dropping on phone"), the value arc (`_arc`) is drawn once at full
+## sweep, also one mesh, and `ARC_SHADER` hides the part past the speed, and
+## the glowing tip (`_tip`, textured rects) is moved along it.
 
 const START_ANGLE := deg_to_rad(135.0)   # low end: down-left ...
 const SWEEP := deg_to_rad(270.0)         # ... sweeping over the top to down-right
@@ -51,10 +53,13 @@ var _arc: Node2D           # the value arc at full sweep, cut by ARC_SHADER
 var _arc_material: ShaderMaterial
 var _tip: Node2D           # the arc's glowing end (self_modulate = its colour) ...
 var _tip_dot: Node2D       # ... and the white glint in it
+var _dial: ArrayMesh       # the disc, the arc's well and the ticks (made in _draw)
+var _arc_mesh: ArrayMesh   # the value arc (made in _draw_arc)
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE  # never steal taps from the touch controls
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS   # smooth discs at any size
 	var shader := Shader.new()
 	shader.code = ARC_SHADER
 	_arc_material = ShaderMaterial.new()
@@ -70,7 +75,7 @@ func _ready() -> void:
 	add_child(_tip)
 	_tip_dot = Node2D.new()
 	_tip_dot.draw.connect(func() -> void:
-		_tip_dot.draw_circle(Vector2.ZERO, _width() * 0.24, Palette.TEXT_LIGHT, true, -1.0, true))
+		HudStyle.draw_disc(_tip_dot, Vector2.ZERO, _width() * 0.24, Palette.TEXT_LIGHT))
 	_tip.add_child(_tip_dot)
 
 	_value_label = _make_label(Palette.TEXT)
@@ -161,30 +166,32 @@ func _draw() -> void:
 
 	# Soft shadow, the INK lip, then the cream disc inside its INK rim.
 	HudStyle.draw_glow(self, c + Vector2(0, d * 0.08), d * 0.62, Color(Palette.BLACK, 0.5))
-	draw_circle(c + Vector2(0, HudStyle.LIP), d * 0.5, Palette.INK, true, -1.0, true)
-	draw_circle(c, d * 0.5, Palette.INK, true, -1.0, true)
-	draw_circle(c, d * 0.5 - HudStyle.OUTLINE, Palette.SURFACE, true, -1.0, true)
+	var dial := VectorMesh.new()
+	dial.circle(c + Vector2(0, HudStyle.LIP), d * 0.5, Palette.INK)
+	dial.circle(c, d * 0.5, Palette.INK)
+	dial.circle(c, d * 0.5 - HudStyle.OUTLINE, Palette.SURFACE)
 
 	# Inset background arc with rounded ends.
 	var well := Palette.STROKE
-	draw_arc(c, r, START_ANGLE, START_ANGLE + SWEEP, ARC_STEPS, well, width, true)
-	draw_circle(c + Vector2.from_angle(START_ANGLE) * r, width * 0.5, well, true, -1.0, true)
-	draw_circle(c + Vector2.from_angle(START_ANGLE + SWEEP) * r, width * 0.5, well, true, -1.0, true)
+	dial.stroke(VectorMesh.arc_points(c, r, START_ANGLE, START_ANGLE + SWEEP, ARC_STEPS), well, width)
+	dial.circle(c + Vector2.from_angle(START_ANGLE) * r, width * 0.5, well)
+	dial.circle(c + Vector2.from_angle(START_ANGLE + SWEEP) * r, width * 0.5, well)
 
 	# Tick marks just inside the arc; every third one is brighter.
 	var ticks := 9
 	for i in ticks + 1:
 		var dir := Vector2.from_angle(START_ANGLE + SWEEP * (float(i) / float(ticks)))
 		var major := i % 3 == 0
-		draw_line(
+		dial.stroke(PackedVector2Array([
 			c + dir * (r - width * 0.5 - (d * 0.07 if major else d * 0.045)),
 			c + dir * (r - width * 0.5 - d * 0.02),
-			Palette.TEXT_MUTED if major else Palette.STROKE_STRONG, 1.5, true
-		)
+		]), Palette.TEXT_MUTED if major else Palette.STROKE_STRONG, 1.5, false, 0.4)
+	_dial = dial.build()
+	draw_mesh(_dial, null)
 
 
 ## The value arc at full sweep, its colour running along its length (the
-## shader shows only up to the speed).
+## shader shows only up to the speed): one mesh, one draw call.
 func _draw_arc() -> void:
 	var c := size * 0.5
 	var r := _radius()
@@ -194,12 +201,16 @@ func _draw_arc() -> void:
 		var t := float(i) / float(ARC_STEPS)
 		points.append(c + Vector2.from_angle(START_ANGLE + SWEEP * t) * r)
 		colors.append(_heat(t))
-	_arc.draw_circle(points[0], _width() * 0.5, colors[0], true, -1.0, true)
-	_arc.draw_polyline_colors(points, colors, _width(), true)
+	var arc := VectorMesh.new()
+	arc.circle(points[0], _width() * 0.5, colors[0])
+	arc.stroke_colors(points, colors, _width())
+	_arc_mesh = arc.build()
+	_arc.draw_mesh(_arc_mesh, null)
 
 
-## The tip in white (its node's self_modulate colours it) with its glow.
+## The tip in white (its node's self_modulate colours it) with its glow, as
+## textured rects (they batch; a circle is a draw call of its own).
 func _draw_tip() -> void:
 	var width := _width()
 	HudStyle.draw_glow(_tip, Vector2.ZERO, width * 2.4, Color(1, 1, 1, 0.6))
-	_tip.draw_circle(Vector2.ZERO, width * 0.5, Color.WHITE, true, -1.0, true)
+	HudStyle.draw_disc(_tip, Vector2.ZERO, width * 0.5, Color.WHITE)

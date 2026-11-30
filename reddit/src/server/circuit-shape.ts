@@ -1,12 +1,20 @@
 // The outline of a generated daily circuit for the post's splash, made from its
-// waypoints (daily-tracks.ts) the way the game makes its road: a centripetal
-// Catmull-Rom spline through them (scripts/track_builder.gd). The game also
-// eases any bend tighter than the road can follow; at the splash's size that
-// difference cannot be seen, so it is skipped here.
+// waypoints (daily-tracks.ts) exactly the way the game makes its road
+// (scripts/track_builder.gd `centerline()`): a centripetal Catmull-Rom spline
+// through them, evened out to a point every 10 px, then every bend tighter
+// than half the road plus BEND_MARGIN eased until the road can follow it. The
+// hard days' hairpin tongues only exist as the eased bends: drawn from the raw
+// spline they came out as sharp spikes the real road does not have (the user,
+// 2026-11-30: "the map preview is janky"). Keep the constants in step with
+// track_builder.gd.
 
 import type { CircuitShape } from '../shared/api.ts';
 
-const STEPS = 24; // spline evaluations per waypoint segment
+const SPLINE_STEPS = 48; // spline evaluations per waypoint segment (track_builder.gd)
+const LINE_SPACING = 10; // px between centre-line points while easing (SPACING there)
+const BEND_MARGIN = 24; // tightest bend radius = half the road width + this
+const RELAX_PASSES = 400;
+const RELAX_SPREAD = 3; // neighbours either side of a tight point that also ease
 const SPACING = 30; // px between the outline's points (the game's shapes use 30 too)
 
 type P = [number, number];
@@ -67,6 +75,93 @@ function resample(points: readonly P[], spacing: number): P[] {
   return out;
 }
 
+/** Radius of the circle through three points (Infinity when they are in line). */
+export function bendRadius(a: P, b: P, c: P): number {
+  const cross = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  if (cross < 1e-6) return Infinity;
+  return (dist(a, b) * dist(b, c) * dist(c, a)) / (2 * cross);
+}
+
+/**
+ * Eases every bend tighter than `minRadius` by sliding its points (and
+ * RELAX_SPREAD either side) halfway toward their neighbours' midpoint, pass
+ * after pass, evening the spacing out every 8th pass (track_builder.gd `_relax`).
+ * Like the game's, a pass measures bends again only where a point moved in the
+ * last one and touches only the moving points: the same line as measuring
+ * every point every pass, in about half the time here (the game's gains more).
+ */
+function relax(points: readonly P[], minRadius: number): P[] {
+  let pts = points.slice();
+  let n = 0;
+  const tight = new Set<number>();
+  let mark = new Uint8Array(0); // scratch flags, all 0 between uses
+  let measure: number[] = [];
+  let all = true; // measure every point (first pass, after a resample)
+  const tightAt = (i: number): boolean =>
+    bendRadius(pts[(i - 1 + n) % n] as P, pts[i] as P, pts[(i + 1) % n] as P) < minRadius;
+  for (let pass = 0; pass < RELAX_PASSES; pass++) {
+    if (all) {
+      n = pts.length;
+      mark = new Uint8Array(n);
+      tight.clear();
+      for (let i = 0; i < n; i++) if (tightAt(i)) tight.add(i);
+      all = false;
+    } else {
+      for (const i of measure) {
+        if (tightAt(i)) tight.add(i);
+        else tight.delete(i);
+      }
+    }
+    if (tight.size === 0) break;
+    const moving: number[] = [];
+    for (const t of tight) {
+      for (let k = -RELAX_SPREAD; k <= RELAX_SPREAD; k++) {
+        const i = (t + k + n) % n;
+        if (!mark[i]) {
+          mark[i] = 1;
+          moving.push(i);
+        }
+      }
+    }
+    const moved = moving.map((i): P => {
+      const before = pts[(i - 1 + n) % n] as P;
+      const after = pts[(i + 1) % n] as P;
+      return lerp(pts[i] as P, [(before[0] + after[0]) / 2, (before[1] + after[1]) / 2], 0.5);
+    });
+    moving.forEach((i, m) => {
+      pts[i] = moved[m] as P;
+      mark[i] = 0;
+    });
+    if (pass % 8 === 7) {
+      pts = resample(pts, LINE_SPACING);
+      all = true;
+      continue;
+    }
+    // A moved point changes its own bend and both neighbours'.
+    measure = [];
+    for (const i of moving) {
+      for (let k = -1; k <= 1; k++) {
+        const j = (i + k + n) % n;
+        if (!mark[j]) {
+          mark[j] = 1;
+          measure.push(j);
+        }
+      }
+    }
+    for (const j of measure) mark[j] = 0;
+  }
+  return pts;
+}
+
+/** The game's centre line of a circuit: spline, evened out, bends eased (track_builder.gd `centerline()`). */
+export function centerline(waypoints: readonly P[], roadWidth: number): P[] {
+  const dense: P[] = [];
+  const total = waypoints.length * SPLINE_STEPS;
+  for (let i = 0; i < total; i++) dense.push(splinePoint(waypoints, i / total));
+  const line = relax(resample(dense, LINE_SPACING), roadWidth / 2 + BEND_MARGIN);
+  return resample(line, LINE_SPACING);
+}
+
 export type CircuitInfo = {
   id: number;
   name: string;
@@ -85,10 +180,7 @@ export function circuitShape(info: CircuitInfo): CircuitShape {
   for (let i = 0; i + 1 < info.waypoints.length; i += 2) {
     pts.push([info.waypoints[i] as number, info.waypoints[i + 1] as number]);
   }
-  const dense: P[] = [];
-  const total = pts.length * STEPS;
-  for (let i = 0; i < total; i++) dense.push(splinePoint(pts, i / total));
-  const line = resample(dense, SPACING);
+  const line = resample(centerline(pts, info.roadWidth), SPACING);
 
   let minX = Infinity;
   let minY = Infinity;

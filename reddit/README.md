@@ -24,10 +24,11 @@ the week's championship, and keep your streak going.
 | Front wheels | left pad, press left / right | **A / D** |
 | Rear wheels | right pad, press left / right | **← / →** |
 | Accelerate | automatic: the car drives itself | automatic |
-| Boost (one burst, then it refills) | the BOOST arm on top of either pad | **W** or **↑** |
+| Boost (one burst, then it refills) | the BOOST key on top of either pad | **W** or **↑** |
 | Restart when stuck | the RESTART button under the car | **R** |
 | Pause | **II** button | **Esc** |
 | Hide the controls legend | | **H** |
+| Menus, results, pause | tap the buttons | each button's key, shown on its corner: **Enter** drive / next, **R** retry, **M** menu, **Esc** back |
 
 ### The trick
 
@@ -47,6 +48,12 @@ the week's championship, and keep your streak going.
   **25-18-15-12-10-8-6-4-2-1** points; most points wins the week (more wins breaks a tie). It
   starts again every Monday, and today's points can still change until the day ends.
 - Every row shows the player's Reddit avatar (or their initial if they have none).
+- **Yesterday's podium:** each day's post opens with a pinned comment naming the day before's
+  top three (and on a Monday, last week's champions).
+- **This week** on the post: a medal or a tick on each day you raced, Monday to Sunday. Tap a
+  day you missed to open its post: it still scores WEEK points.
+- **Your record** beside it: circuits raced, your medal on each (gold, silver, bronze), days
+  won and weeks won.
 - Finishing today's circuit on consecutive days builds your **streak**.
 - **Streak flair (optional):** after a race, tap **SHOW MY STREAK AS FLAIR** to show
   "🔥 4-day streak" as your flair in this subreddit. Tap again to turn it off; your own flair
@@ -73,10 +80,17 @@ app. The game is the Godot 4 project in the parent folder; its Web export is cop
 
 1. The post renders `public/splash.html` inline: the day, today's circuit (name and a picture,
    from `src/client/tracks.ts`, drawn as the race looks at night with a racer lapping it), the
-   steering demo, the viewer's best time, rank and streak.
+   steering demo, the viewer's best time, rank and streak, and the week strip (each day of the
+   post's week, the viewer's medal on it, a past day opening its post) with their record.
 2. **Drive** opens `public/game.html` in expanded mode, which downloads and starts the engine:
    `index.wasm.gz` (about 10 MB instead of 38), unzipped in the browser and kept in the Cache API
-   so a returning player downloads nothing (`src/client/engine-files.ts`).
+   so a returning player downloads nothing (`src/client/engine-files.ts`). The engine and the
+   game's `index.pck` are cached apart, so after an update only the ~1 MB game downloads again.
+   While the page is hidden (a phone's home button) its sound is suspended and a race pauses
+   (`src/client/background-audio.ts`). On phones and tablets the engine draws at most once per
+   9 ms, so a 120 Hz screen gets an even 60 fps (`src/client/frame-cap.ts`), and the export
+   patches Godot's audio worklet to ask the main thread for audio in batches (see
+   `tools/export-godot.mjs`).
 3. The page exposes `window.FWS` to the game (`src/client/game.ts`): `init` holds the day's data,
    `request(method, path, body, done)` calls the server, and `login()`, `share()` and
    `comment()` open Reddit's log-in, Reddit's share sheet and the page's COMMENT sheet. The game
@@ -116,14 +130,14 @@ npm run upload         # build + devvit upload (private; do not publish during t
 
 | Route | Purpose |
 | --- | --- |
-| `GET /api/init` | Day, today's circuit (its id, and its outline for the splash), your best/rank/streak, top 10, time to the next circuit |
-| `POST /api/run` `{ levelId, timeMs }` | Record a finished race on the post's day's circuit; returns your place today, streak, the week's standings, time to the next circuit |
+| `GET /api/init` | Day, today's circuit (its id, and its outline for the splash), your best/rank/streak, top 10, time to the next circuit, the week strip (`week`) and your record (`career`) |
+| `POST /api/run` `{ levelId, timeMs }` | Record a finished race on the post's day's circuit (refused under half the circuit's gold time); returns your place today, streak, the week's standings, time to the next circuit |
 | `GET /api/leaderboard?board=week\|day&limit=<n>` | One board and your row |
 | `POST /api/flair` `{ on }` | Opt-in streak flair on/off (saves and restores the player's own flair) |
 | `GET /api/comment` | The line COMMENT would post (shown before the player confirms) |
 | `POST /api/comment` `{ words? }` | Post the player's time as their comment: under the pinned times thread, or top-level with their words |
 | `POST /api/join` | Subscribe the player to the subreddit (their tap only) |
-| `POST /internal/scheduler/daily-post` | 00:00 UTC cron: create the day's post |
+| `POST /internal/scheduler/daily-post` | 00:00 UTC cron: count the day before's winner, create the day's post and its pinned times thread (with the day before's podium) |
 | `POST /internal/menu/post-create` | Moderator menu: create (or jump to) today's post |
 | `POST /internal/triggers/on-app-install` | Create today's post when the app is installed |
 
@@ -133,7 +147,8 @@ Only a finish on the current UTC day extends a streak.
 ### Data
 
 Stored in Devvit redis, per subreddit install: each day's board (the week's championship is
-worked out from those when it is read), each player's streak, and (only for players who turn on streak flair) the flair they
+worked out from those when it is read), each player's streak and record (circuits raced,
+medals, days and weeks won), and (only for players who turn on streak flair) the flair they
 had before, keyed by Reddit username, whether they tapped JOIN, the id of each post's pinned
 times thread, and a 30-second marker after a comment. Day boards and streaks expire 90
 days after their last write; each player's avatar URL is kept for a day. Nothing is sent off

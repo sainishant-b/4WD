@@ -1,60 +1,143 @@
 extends AudioStreamPlayer
-## Engine hum on the Car: loops a short clip and sets its pitch and volume from
-## an engine "rev" that climbs smoothly with the car's speed, like one long gear
-## (the user, 2026-11-24: "one continuous acceleration instead of changing
-## gears"). The note used to follow the speed exactly, so every corner's scrub
-## or steering wobble dipped it, which sounded like a gear change.
+## The car's engine (the Car's "Engine" node). Four loops of a modelled racing
+## V8 held at `LAYER_RPMS` (audio/engine_0..3.wav, made by
+## tools/generate_sfx.py; 2026-11-30, the user: "add a real car noise for
+## acceleration and revving"; it was one buzzy clip pitched with speed). The
+## engine's rpm follows a "rev"; the two loops either side of that rpm play,
+## crossfaded at equal power and each pitched to the exact rpm, so no loop is
+## stretched far from the speed it was made at.
 ##
-## The rev follows the speed up quickly and sinks only slowly (the car is
-## always on the throttle, it drives itself), so a bend or a light wall touch
-## doesn't dip the note. Full rev is the cruising speed
-## (`car.cruise_speed()`); a boost or a boost pad pushes it a little past.
-## Stays silent if the audio file is missing.
+## The rev climbs smoothly with the car's speed, like one long gear (the user,
+## 2026-11-24: "one continuous acceleration instead of changing gears"): it
+## follows the speed up quickly and sinks only slowly, so a bend or a light
+## wall touch doesn't dip the note. Full rev is the cruising speed
+## (`car.cruise_speed()`); a boost or a boost pad pushes it past. Gaining
+## speed (pulling away, a boost) it is louder, under load; losing it (a bend
+## scrubbing speed) it backs off.
+##
+## Through the countdown game.gd sets `idling`: the engine idles and `blip()`
+## revs it on each start light. It is silent while the race is paused
+## (`muted`, or the car's physics stopped) or over. This node plays nothing
+## itself; the loops are its child players.
+##
+## Only the loops being heard play (at most two), and a player's volume and
+## pitch are set only when they have moved noticeably (2026-11-30, the user:
+## frame drops on phones): in a web page each playing sound reports its
+## position to the page hundreds of times a second and each change is a call
+## into the browser's audio.
 
-@export var idle_pitch: float = 0.55
-@export var max_pitch: float = 1.9         # at cruising speed
-@export var boost_pitch: float = 2.2       # at the top of a boost
+const LAYER_RPMS := [1100.0, 3200.0, 5600.0, 8400.0]   # tools/generate_sfx.py ENGINE_RPMS
+const IDLE_RPM := 1100.0
+const CRUISE_RPM := 7400.0    # rev 1: cruising speed
+const BOOST_RPM := 8900.0     # rev 1.5: the top of a boost
+const BLIP_REV := 0.6         # how far a start-light blip revs it
+const BLIP_FALL := 2.4        # 1/s the blip dies away
+const SILENT := 0.0005        # a loop quieter than this (linear) is stopped
+const VOLUME_STEP := 0.1      # dB a loop's volume moves before it is set again
+const PITCH_STEP := 0.002     # ... and its pitch
+
 @export var rise_rate: float = 4.0         # 1/s the rev follows the speed up
 @export var fall_rate: float = 0.5         # 1/s it sinks (after a boost, or a scrub)
 
+var idling := false   # the countdown: idle, rev on blip()
+var muted := false    # paused
+
 var _car: Node = null
-var _rev: float = 0.0   # 0 = idle, 1 = cruising speed, up to 1.5 on a boost
+var _layers: Array[AudioStreamPlayer] = []
+var _rev := 0.0       # 0 = idle, 1 = cruising speed, up to 1.5 on a boost
+var _blip := 0.0
+var _load := 0.0      # -1 easing off .. 1 pulling hard
+var _last_speed := 0.0
+var _amp := 0.0       # overall level, linear (smoothed: no clicks)
 
 
 func _ready() -> void:
 	_car = get_parent()
-	var s: Resource = load("res://audio/engine.wav")
-	if s == null:
-		return
-	if s is AudioStreamWAV:
+	for i in LAYER_RPMS.size():
+		var s := load("res://audio/engine_%d.wav" % i) as AudioStreamWAV
+		if s == null:
+			_layers.clear()
+			return   # stays silent without its loops
 		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		s.loop_begin = 0
 		s.loop_end = int(s.get_length() * s.mix_rate)
-	stream = s
-	finished.connect(_on_finished)  # safety net if looping is unavailable
-	play()
+		var p := AudioStreamPlayer.new()
+		p.stream = s
+		p.bus = bus
+		p.volume_db = -80.0
+		add_child(p)
+		_layers.append(p)
 
 
-func _on_finished() -> void:
-	if stream != null:
-		play()
+## A rev on the throttle while idling (each start light).
+func blip() -> void:
+	_blip = 1.0
+
+
+## The engine's rpm at a rev.
+static func rpm_at(rev: float) -> float:
+	if rev <= 1.0:
+		return lerpf(IDLE_RPM, CRUISE_RPM, maxf(rev, 0.0))
+	return lerpf(CRUISE_RPM, BOOST_RPM, clampf((rev - 1.0) / 0.5, 0.0, 1.0))
 
 
 func _process(delta: float) -> void:
-	if stream == null or _car == null:
+	if _layers.is_empty() or _car == null:
 		return
-	# Silence the engine whenever the car isn't actively racing (countdown, pause,
-	# or after the race is finished) — its physics processing is disabled then.
-	if not _car.is_physics_processing():
-		volume_db = -60.0
-		_rev = 0.0
-		return
-	var speed: float = (_car.velocity as Vector2).length()
-	var cruise: float = _car.cruise_speed() if _car.has_method("cruise_speed") else _car.max_speed
-	var target := clampf(speed / maxf(cruise, 1.0), 0.0, 1.5)
-	var rate := rise_rate if target > _rev else fall_rate
-	_rev = lerpf(_rev, target, 1.0 - exp(-rate * delta))
-	var base := clampf(_rev, 0.0, 1.0)
-	var over := clampf((_rev - 1.0) / 0.5, 0.0, 1.0)
-	pitch_scale = lerpf(idle_pitch, max_pitch, base) + (boost_pitch - max_pitch) * over
-	volume_db = lerpf(-14.0, -3.0, base)
+	var racing: bool = _car.is_physics_processing()
+	var target := 0.0
+	var load_target := 0.0
+	var rise := rise_rate
+	var fall := fall_rate
+	if racing:
+		var speed: float = (_car.velocity as Vector2).length()
+		var cruise: float = _car.cruise_speed() if _car.has_method("cruise_speed") else _car.max_speed
+		target = clampf(speed / maxf(cruise, 1.0), 0.0, 1.5)
+		# Gaining a third of cruising speed a second is pulling hard.
+		load_target = clampf((speed - _last_speed) / maxf(delta, 0.001) / maxf(cruise * 0.33, 1.0), -1.0, 1.0)
+		_last_speed = speed
+	else:
+		_last_speed = 0.0
+		if idling:
+			_blip = maxf(_blip - BLIP_FALL * delta, 0.0)
+			target = BLIP_REV * sqrt(_blip)
+			load_target = 1.0 if _blip > 0.6 else 0.0
+			rise = 14.0   # a blip snaps up ...
+			fall = 3.0    # ... and falls back to idle
+	_rev = lerpf(_rev, target, 1.0 - exp(-(rise if target > _rev else fall) * delta))
+	_load = lerpf(_load, load_target, 1.0 - exp(-6.0 * delta))
+
+	# Idle quiet, cruising loud; +3 dB pulling, -4 dB easing off.
+	var level := lerpf(-15.0, -5.0, clampf(_rev, 0.0, 1.0)) + 3.0 * maxf(_load, 0.0) - 4.0 * maxf(-_load, 0.0)
+	var on := (racing or idling) and not muted
+	_amp = lerpf(_amp, db_to_linear(level) if on else 0.0, 1.0 - exp(-14.0 * delta))
+
+	# The two loops either side of the rpm, crossfaded at equal power.
+	var rpm := rpm_at(_rev)
+	var below := 0
+	while below < LAYER_RPMS.size() - 2 and rpm > LAYER_RPMS[below + 1]:
+		below += 1
+	var t := clampf((rpm - LAYER_RPMS[below]) / (LAYER_RPMS[below + 1] - LAYER_RPMS[below]), 0.0, 1.0)
+	for i in _layers.size():
+		var w := 0.0
+		if i == below:
+			w = cos(t * PI * 0.5)
+		elif i == below + 1:
+			w = sin(t * PI * 0.5)
+		var p := _layers[i]
+		var a := w * _amp
+		if a <= SILENT:
+			if p.playing:
+				p.stop()
+			continue
+		var db := linear_to_db(a)
+		var pitch := clampf(rpm / LAYER_RPMS[i], 0.5, 2.0)
+		if not p.playing:
+			p.volume_db = db
+			p.pitch_scale = pitch
+			p.play()   # it comes in from silence (its weight starts at 0), so no click
+			continue
+		if absf(p.volume_db - db) > VOLUME_STEP:
+			p.volume_db = db
+		if absf(p.pitch_scale - pitch) > PITCH_STEP:
+			p.pitch_scale = pitch

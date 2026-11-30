@@ -5,9 +5,11 @@
 //   unzipped in the browser as it arrives, so the engine still compiles while
 //   it downloads and the loading bar (which counts unzipped bytes against the
 //   sizes in GODOT_CONFIG) still fills.
-// - Both files are kept in the Cache API under the build's version, so a player
-//   who comes back for tomorrow's circuit starts without downloading them again.
-//   A new build has a new version; the old cache is deleted.
+// - Both files are kept in the Cache API, so a player who comes back for
+//   tomorrow's circuit starts without downloading them again. Each has its own
+//   cache, named by a hash of that file alone: the engine (index.wasm.gz) only
+//   changes with the Godot version, so a new build of the game downloads just
+//   index.pck again (~1 MB), not the engine (~10 MB). Older caches are deleted.
 //
 // Godot's loader fetches both files with the global fetch, so this wraps
 // window.fetch for exactly those two names. Whatever fails (no
@@ -15,7 +17,8 @@
 // falls back to the plain file, which is what the loader would have fetched
 // anyway.
 
-const CACHE_PREFIX = 'fws-engine-';
+const CACHE_PREFIX = 'fws-engine-';      // + the engine's hash: holds index.wasm.gz
+const GAME_CACHE_PREFIX = 'fws-game-';   // + the game's hash: holds index.pck
 const WASM = 'index.wasm';
 const WASM_GZ = 'index.wasm.gz';
 const PCK = 'index.pck';
@@ -23,25 +26,38 @@ const PCK = 'index.pck';
 type Chunk = Uint8Array<ArrayBuffer>;
 type Bytes = ReadableStream<Chunk>;
 
-export function serveEngineFiles(version: string): void {
+/**
+ * `engineVersion` names the cache of index.wasm.gz (a hash of the engine),
+ * `gameVersion` the cache of index.pck (a hash of the game's files).
+ */
+export function serveEngineFiles(engineVersion: string, gameVersion: string = engineVersion): void {
   const plainFetch = window.fetch.bind(window);
-  const cacheName = CACHE_PREFIX + version;
-  let cachePromise: Promise<Cache | null> | null = null;
+  const cacheNames: Record<string, string> = {
+    [WASM_GZ]: CACHE_PREFIX + engineVersion,
+    [PCK]: GAME_CACHE_PREFIX + gameVersion,
+  };
+  const opened = new Map<string, Promise<Cache | null>>();
 
-  function openCache(): Promise<Cache | null> {
-    cachePromise ??= (async () => {
-      try {
-        return await caches.open(cacheName);
-      } catch {
-        return null;   // no Cache API here (or storage is blocked): download every time
-      }
-    })();
-    return cachePromise;
+  /** The cache that keeps `path`. */
+  function openCache(path: string): Promise<Cache | null> {
+    const name = cacheNames[path] ?? CACHE_PREFIX + engineVersion;
+    let promise = opened.get(name);
+    if (!promise) {
+      promise = (async () => {
+        try {
+          return await caches.open(name);
+        } catch {
+          return null;   // no Cache API here (or storage is blocked): download every time
+        }
+      })();
+      opened.set(name, promise);
+    }
+    return promise;
   }
 
-  /** `path` from this build's cache, else from the network (and then cached). */
+  /** `path` from its cache, else from the network (and then cached). */
   async function cachedFetch(path: string): Promise<Response> {
-    const cache = await openCache();
+    const cache = await openCache(path);
     if (cache) {
       try {
         const hit = await cache.match(path);
@@ -63,7 +79,7 @@ export function serveEngineFiles(version: string): void {
 
   /** Forgets a cached file that turned out to be broken, so the next start downloads it. */
   function forget(path: string): void {
-    void openCache().then((cache) => cache?.delete(path)).catch(() => undefined);
+    void openCache(path).then((cache) => cache?.delete(path)).catch(() => undefined);
   }
 
   async function fetchWasm(): Promise<Response> {
@@ -79,7 +95,7 @@ export function serveEngineFiles(version: string): void {
     return new Response(body, { headers: { 'Content-Type': 'application/wasm' } });
   }
 
-  void dropOtherVersions(cacheName);
+  void dropOtherVersions(Object.values(cacheNames));
 
   const canUnzip = typeof DecompressionStream === 'function';
   window.fetch = (input, init) => {
@@ -136,11 +152,12 @@ function watchErrors(stream: Bytes, onError: () => void): Bytes {
   });
 }
 
-/** Deletes engine caches left by older builds (each one holds ~10 MB). */
-async function dropOtherVersions(keep: string): Promise<void> {
+/** Deletes the caches older builds left (an engine one holds ~10 MB). */
+async function dropOtherVersions(keep: readonly string[]): Promise<void> {
   try {
     for (const name of await caches.keys()) {
-      if (name.startsWith(CACHE_PREFIX) && name !== keep) await caches.delete(name);
+      const ours = name.startsWith(CACHE_PREFIX) || name.startsWith(GAME_CACHE_PREFIX);
+      if (ours && !keep.includes(name)) await caches.delete(name);
     }
   } catch {
     // No Cache API: nothing was stored.

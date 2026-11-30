@@ -233,11 +233,11 @@ body {
   fill: currentColor;
 }
 
-/* A thumb pad drawn like the game's (game.ts padIcon): ring + D-pad arms in the pad's colour. */
+/* A thumb pad drawn like the game's (game.ts padIcon): three touching keys, BOOST across the top. */
 .pad {
   display: inline-flex;
   width: 32px;
-  height: 34px;
+  height: 27px;
 }
 
 .pad svg {
@@ -249,43 +249,35 @@ body {
   fill: var(--ink);
 }
 
-.pad .well {
-  fill: var(--screen);
-}
-
-.pad .ring {
-  fill: none;
-  stroke-width: 3;
-}
-
-/* The pad's arms: cream, the one(s) to press lit in the pad's colour (BOOST gold). */
-.pad .arm,
+/* The pad's keys: the one(s) to press lit in the pad's colour (BOOST gold), the
+   idle steering keys washed with it, the idle BOOST key cream. */
+.pad .key-up,
 .pad .knob {
   stroke: var(--ink);
   stroke-width: 1;
 }
 
-.pad .arm {
+.pad .key-up {
   fill: var(--surface);
 }
 
-.pad.front .ring {
-  stroke: var(--pop);
+.pad.front .key-up.side {
+  fill: color-mix(in srgb, var(--surface) 70%, var(--pop));
 }
 
 .pad.front .knob {
   fill: var(--pop);
 }
 
-.pad.rear .ring {
-  stroke: var(--gold);
+.pad.rear .key-up.side {
+  fill: color-mix(in srgb, var(--surface) 70%, var(--gold));
 }
 
 .pad.rear .knob {
   fill: var(--gold);
 }
 
-/* The BOOST arm lights gold on either pad, as in the game. */
+/* The BOOST key lights gold on either pad, as in the game. */
 .pad .knob.boost {
   fill: var(--gold);
 }

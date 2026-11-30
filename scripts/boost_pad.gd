@@ -5,20 +5,47 @@ extends Area2D
 ## `hit_boost_pad(forward)`. The node is turned so local +x points along the road.
 ##
 ## Drawn once (2026-11-26, the user: a low frame rate on desktop; every pad
-## used to rebuild its plate and chevrons each frame, on screen or not). The
-## light runs through the chevrons by colouring their white fills
-## (`self_modulate`), and their INK outlines are one node on top.
+## used to rebuild its plate and chevrons each frame, on screen or not), and
+## in four draw calls (2026-11-30, the user: frame drops; it was 13): the glow,
+## the plate and its rim as one `VectorMesh`, the three chevrons' fills as one
+## (`FILLS_SHADER` runs the wave of light through them; each chevron's vertex
+## colour says which it is) and their INK outlines as one on top. Nothing runs
+## per frame in script: the glow's pulse is a shader too.
 
 const LENGTH := 92.0
 const CHEVRON_DEPTH := 15.0
 const CHEVRON_THICK := 9.0
 
+## The chevrons' fills: chevron i (vertex colour red = i / 2) lights up as the
+## wave passes it, gold-deep to gold-bright; the feathered edge keeps its alpha.
+const FILLS_SHADER := """
+shader_type canvas_item;
+uniform vec4 dim : source_color;
+uniform vec4 lit : source_color;
+void fragment() {
+	float i = COLOR.r * 2.0;
+	float k = 0.5 + 0.5 * sin(TIME * 9.0 - i * 1.7);
+	COLOR = vec4(mix(dim.rgb, lit.rgb, k), COLOR.a);
+}
+"""
+
+## The glow under the pad, added on, breathing.
+const GLOW_SHADER := """
+shader_type canvas_item;
+render_mode blend_add;
+void fragment() {
+	COLOR *= texture(TEXTURE, UV);
+	COLOR.a *= 0.24 + 0.1 * sin(TIME * 6.0);
+}
+"""
+
+static var _fills_material: ShaderMaterial
+static var _glow_material: ShaderMaterial
+
 var width := 64.0
-var _t := 0.0
-var _glow: Sprite2D
-var _plate: StyleBoxFlat
-var _rim: StyleBoxFlat
-var _fills: Array[Node2D] = []   # the three chevrons' fills, back to front
+var _base: ArrayMesh       # the plate and its gold rim
+var _fills: ArrayMesh      # the three chevrons, white (the shader colours them)
+var _outlines: ArrayMesh   # their INK outlines
 
 
 ## Sizes the pad for a road `road_width` px wide (it covers about 60% of it,
@@ -31,63 +58,44 @@ func setup(road_width: float) -> void:
 	col.shape = shape
 	add_child(col)
 
-	var add := CanvasItemMaterial.new()
-	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	_glow = Sprite2D.new()
-	_glow.texture = HudStyle.glow()
-	_glow.material = add
-	_glow.scale = Vector2(LENGTH, width) * 2.0 / _glow.texture.get_size()
-	_glow.modulate = Color(Palette.GOLD, 0.3)
-	_glow.show_behind_parent = true
-	add_child(_glow)
+	var glow := Sprite2D.new()
+	glow.texture = HudStyle.glow()
+	glow.material = _glow_shader()
+	glow.scale = Vector2(LENGTH, width) * 2.0 / glow.texture.get_size()
+	glow.modulate = Palette.GOLD
+	glow.show_behind_parent = true
+	add_child(glow)
 
-	_plate = StyleBoxFlat.new()
-	_plate.bg_color = Palette.BG_RAISED
-	_plate.set_corner_radius_all(10)
-	_plate.set_border_width_all(3)
-	_plate.border_color = Palette.INK
-	_plate.anti_aliasing = true
-	_rim = StyleBoxFlat.new()
-	_rim.draw_center = false
-	_rim.set_corner_radius_all(7)
-	_rim.set_border_width_all(2)
-	_rim.border_color = Palette.GOLD_DEEP
-	_rim.anti_aliasing = true
+	var rect := Rect2(-LENGTH * 0.5, -width * 0.5, LENGTH, width)
+	var base := VectorMesh.new()
+	base.raised(rect, 10.0, Palette.BG_RAISED, Palette.INK, 3.0, 3.0)
+	base.stroke(VectorMesh.round_rect_points(rect.grow(-6.0), 6.0), Palette.GOLD_DEEP, 2.0, true)
+	_base = base.build()
 
+	var fills := VectorMesh.new()
+	var outlines := VectorMesh.new()
 	for i in 3:
-		var fill := Node2D.new()
-		fill.draw.connect(func() -> void: fill.draw_colored_polygon(_chevron(i), Color.WHITE))
-		add_child(fill)
-		_fills.append(fill)
-	var outlines := Node2D.new()   # chevrons never overlap, so all fills then all outlines
-	outlines.draw.connect(func() -> void:
-		for i in 3:
-			var pts := _chevron(i)
-			pts.append(pts[0])
-			outlines.draw_polyline(pts, Palette.INK, 1.5, true))
-	add_child(outlines)
-	_process(0.0)
+		var pts := _chevron(i)
+		fills.fill(pts, Color(i / 2.0, 0.0, 0.0, 1.0))
+		outlines.stroke(pts, Palette.INK, 1.5, true)
+	_fills = fills.build()
+	_outlines = outlines.build()
+
+	var fill_node := Node2D.new()   # chevrons never overlap: all fills, then all outlines
+	fill_node.material = _fills_shader()
+	fill_node.draw.connect(func() -> void: fill_node.draw_mesh(_fills, null))
+	add_child(fill_node)
+	var outline_node := Node2D.new()
+	outline_node.draw.connect(func() -> void: outline_node.draw_mesh(_outlines, null))
+	add_child(outline_node)
 	queue_redraw()
 
 	body_entered.connect(_on_body_entered)
 
 
-func _process(delta: float) -> void:
-	if _glow == null:
-		return
-	_t += delta
-	_glow.modulate.a = 0.24 + 0.1 * sin(_t * 6.0)
-	for i in _fills.size():
-		var lit := 0.5 + 0.5 * sin(_t * 9.0 - i * 1.7)
-		_fills[i].self_modulate = Palette.GOLD_DEEP.lerp(Palette.GOLD_BRIGHT, lit)
-
-
 func _draw() -> void:
-	if _plate == null:
-		return
-	var rect := Rect2(-LENGTH * 0.5, -width * 0.5, LENGTH, width)
-	draw_style_box(_plate, rect)
-	draw_style_box(_rim, rect.grow(-5.0))
+	if _base != null:
+		draw_mesh(_base, null)
 
 
 ## Chevron `i` (0 = the back one), pointing +x.
@@ -98,6 +106,28 @@ func _chevron(i: int) -> PackedVector2Array:
 		Vector2(x, -half), Vector2(x + CHEVRON_THICK, -half), Vector2(x + CHEVRON_THICK + CHEVRON_DEPTH, 0),
 		Vector2(x + CHEVRON_THICK, half), Vector2(x, half), Vector2(x + CHEVRON_DEPTH, 0),
 	])
+
+
+## One material for every pad's fills (and one for the glows): shared, so
+## pads on screen together can share state.
+static func _fills_shader() -> ShaderMaterial:
+	if _fills_material == null:
+		var shader := Shader.new()
+		shader.code = FILLS_SHADER
+		_fills_material = ShaderMaterial.new()
+		_fills_material.shader = shader
+		_fills_material.set_shader_parameter("dim", Palette.GOLD_DEEP)
+		_fills_material.set_shader_parameter("lit", Palette.GOLD_BRIGHT)
+	return _fills_material
+
+
+static func _glow_shader() -> ShaderMaterial:
+	if _glow_material == null:
+		var shader := Shader.new()
+		shader.code = GLOW_SHADER
+		_glow_material = ShaderMaterial.new()
+		_glow_material.shader = shader
+	return _glow_material
 
 
 func _on_body_entered(body: Node) -> void:

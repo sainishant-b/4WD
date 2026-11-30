@@ -206,6 +206,32 @@ func _run() -> void:
 	_check("nothing more is counted after game over", _race._wall_touches == 5, "hits=%d" % _race._wall_touches)
 	_check("the save file was not touched", _save_text() == save_before)
 
+	print("How to Play before the first race")
+	var seen_before: bool = game.has_seen_instructions()
+	game.progress["seen_instructions"] = false
+	game.casual = false
+	game.start_level(0)
+	await _frames(4)
+	var howto = current_scene
+	_check("the first race opens How to Play instead",
+		howto != null and howto.scene_file_path.ends_with("Instructions.tscn") and howto._forced,
+		"scene=%s" % (howto.scene_file_path if howto != null else "none"))
+	for i in howto.CARDS.size() - 1:
+		howto._on_card()   # a tap on the card: the next one
+	_check("taps on the card step through to the last, which says LET'S DRIVE",
+		howto._step == howto.CARDS.size() - 1 and howto._next.text == "LET'S DRIVE",
+		"step %d, %s" % [howto._step, howto._next.text])
+	howto._on_card()
+	await _frames(2)
+	_check("a tap on the last card does not start the race", current_scene == howto)
+	howto._go_next()
+	await _frames(4)
+	_check("LET'S DRIVE goes on to the race, and How to Play is not forced again",
+		current_scene.scene_file_path.ends_with("Main.tscn") and game.has_seen_instructions()
+		and not game.race_after_instructions, "scene=%s" % current_scene.scene_file_path)
+	game.progress["seen_instructions"] = seen_before
+	game.save_progress()
+
 	print("")
 	print("RESULT: ", "ALL PASSED" if _failures == 0 else "%d FAILED" % _failures)
 	quit(1 if _failures > 0 else 0)

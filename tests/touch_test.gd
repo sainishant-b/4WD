@@ -1,17 +1,19 @@
 extends SceneTree
 # Headless check of the twin pads (fixed buttons since 2026-11-25: a finger
-# presses the arm it is on, read from the pad's own centre; the car drives
-# itself, so a pad only steers and boosts): feeds real multi-touch events
+# presses the key it is on, read from the pad's own place; three touching keys
+# since 2026-11-30; the car drives itself, so a pad only steers and boosts): feeds real multi-touch events
 # through Godot's input pipeline into the race scene and asserts what
 # InputState (and the car, and the stuck RESTART button) receive. Run:
 #   godot --headless --fixed-fps 60 --path . -s tests/touch_test.gd
 #
 # This folder is .gdignore'd, so the test is never imported or exported.
 
-const ARM := 48.0             # touch_controls.gd ARM_OFFSET: centre of a pad -> an arm
-const UP := Vector2(0, -ARM)
-const LEFT := Vector2(-ARM, 0)
-const RIGHT := Vector2(ARM, 0)
+# A pad's keys from its centre, read from touch_controls.gd once the race is up:
+# the middle of BOOST, steer left and steer right, and the seam under BOOST.
+var UP: Vector2
+var LEFT: Vector2
+var RIGHT: Vector2
+var SEAM: float
 
 # Untyped on purpose: these are autoload scripts, looked up at run time.
 var _input_state
@@ -105,10 +107,16 @@ func _run() -> void:
 
 	var touch_layer = current_scene.get_node("TouchControls")
 	var hud = current_scene.get_node("HUD")
+	UP = touch_layer.key_rect(0).get_center()
+	LEFT = touch_layer.key_rect(-1).get_center()
+	RIGHT = touch_layer.key_rect(1).get_center()
+	SEAM = (touch_layer.key_rect(0).end.y + touch_layer.key_rect(1).position.y) * 0.5
 	var view: Vector2 = _layout.view_size()
 	print("view ", view, "  portrait=", _layout.portrait, "  touch=", _layout.touch)
-	_check("the moves hint shows at the start for a newcomer only",
-		hud._moves_hint.visible == game.is_newcomer(), "newcomer=%s" % game.is_newcomer())
+	# Unseen, not fully clear: hud.gd draws them at UNSEEN alpha so they are ready by GO.
+	var bare: bool = hud._readouts.all(func(n: CanvasItem) -> bool: return n.modulate.a < 0.05)
+	_check("the countdown shows only the timer, the mini map and the lights",
+		bare and hud._minimap.visible and hud._p_time.visible and hud._start_box.visible)
 
 	print("device switching")
 	_check("starts in keyboard mode on desktop", not _layout.touch and not touch_layer.visible)
@@ -126,33 +134,39 @@ func _run() -> void:
 		and left.y > view.y * 0.75 and right.y > view.y * 0.75, "left=%s right=%s" % [left, right])
 
 	print("steering")
-	_touch(0, left, true)
-	_touch(1, right, true)
+	_touch(0, left + Vector2(0, LEFT.y), true)
+	_touch(1, right + Vector2(0, RIGHT.y), true)
 	await _frames(2)
-	_check("thumbs on the hubs press nothing", _idle(), _state())
+	_check("thumbs on the seam between the steering keys press nothing", _idle(), _state())
 
 	_drag(0, left + RIGHT)
 	await _frames(2)
-	_check("left pad's right arm -> front wheels full lock, like a key", _near(_input_state.touch_front, 1.0)
+	_check("left pad's right key -> front wheels full lock, like a key", _near(_input_state.touch_front, 1.0)
 		and _near(_input_state.touch_rear, 0) and not _input_state.touch_boost, _state())
 
-	_drag(0, left + RIGHT + Vector2(0, -15))
+	_drag(0, Vector2(left.x + RIGHT.x, left.y + SEAM + 16.0))
 	await _frames(2)
-	_check("the top edge of a side arm presses only that arm", _near(_input_state.touch_front, 1.0)
+	_check("near the top of a steering key presses only that key", _near(_input_state.touch_front, 1.0)
 		and not _input_state.touch_boost, _state())
 
-	_drag(0, left + Vector2(0, ARM))
+	_drag(0, left + Vector2(0, UP.y))
 	await _frames(2)
-	_check("below the hub there is no arm: nothing", _idle(), _state())
+	_check("the middle of BOOST presses only BOOST", _near(_input_state.touch_front, 0)
+		and _input_state.touch_boost, _state())
 
-	_drag(0, left + Vector2(-30, -30))
+	_drag(0, left + RIGHT + Vector2(0, 80))
 	await _frames(2)
-	_check("between BOOST and the left arm -> boost with full lock left", _near(_input_state.touch_front, -1.0)
+	_check("sliding below the pad keeps the key above pressed", _near(_input_state.touch_front, 1.0)
+		and not _input_state.touch_boost, _state())
+
+	_drag(0, Vector2(left.x + LEFT.x, left.y + SEAM))
+	await _frames(2)
+	_check("on the seam under BOOST -> boost with full lock left", _near(_input_state.touch_front, -1.0)
 		and _input_state.touch_boost, _state())
 
 	_drag(1, right + LEFT * 4.0)
 	await _frames(2)
-	_check("sliding on past an arm keeps it pressed", _near(_input_state.touch_rear, -1.0), _state())
+	_check("sliding on past a key keeps it pressed", _near(_input_state.touch_rear, -1.0), _state())
 	_touch(0, left, false)
 	_touch(1, right, false)
 	await _frames(2)
@@ -171,15 +185,15 @@ func _run() -> void:
 	print("buttons, not joysticks")
 	_touch(0, left + UP, true)
 	await _frames(2)
-	_check("a fresh press on the BOOST arm boosts at once (no drag)", _input_state.touch_boost, _state())
+	_check("a fresh press on the BOOST key boosts at once (no drag)", _input_state.touch_boost, _state())
 	_touch(0, left + UP, false)
 	_touch(1, right + UP, true)
 	await _frames(2)
-	_check("the right pad's BOOST arm boosts too", _input_state.touch_boost, _state())
+	_check("the right pad's BOOST key boosts too", _input_state.touch_boost, _state())
 	_touch(1, right + UP, false)
 	_touch(0, left + RIGHT, true)
 	await _frames(2)
-	_check("a fresh press on the right arm steers at once", _near(_input_state.touch_front, 1.0)
+	_check("a fresh press on the right key steers at once", _near(_input_state.touch_front, 1.0)
 		and not _input_state.touch_boost, _state())
 	_check("the pad did not move under the thumb", touch_layer._pads[0].center == left,
 		"center=%s" % touch_layer._pads[0].center)
@@ -221,6 +235,8 @@ func _run() -> void:
 		"speed=%.0f" % car.velocity.length())
 	# Kept short: the road bends soon after the start line and nobody is steering.
 	await _frames(24)
+	_check("on GO the wall hits, speedometer and boost meter fade in",
+		hud._readouts.all(func(n: CanvasItem) -> bool: return n.modulate.a > 0.99))
 	var cruising: float = car.velocity.length()
 	_check("with no thumb on the pads the car drives off", cruising > 40.0, "speed=%.0f" % cruising)
 	_check("the boost starts ready", is_equal_approx(car.boost_meter, 1.0), "meter=%.2f" % car.boost_meter)
@@ -313,10 +329,10 @@ func _run() -> void:
 		and touch_layer._pads[1].center.x > view.x * 0.6, "pad=%s" % pad_at)
 	_mouse(pad_at + LEFT, true)
 	await _frames(2)
-	_check("the mouse presses an arm like a thumb", _near(_input_state.touch_front, -1.0), _state())
-	_mouse_move(pad_at + Vector2(30, -30))
+	_check("the mouse presses a key like a thumb", _near(_input_state.touch_front, -1.0), _state())
+	_mouse_move(Vector2(pad_at.x + RIGHT.x, pad_at.y + SEAM))
 	await _frames(2)
-	_check("... and slides to the next arms", _near(_input_state.touch_front, 1.0)
+	_check("... and slides to the next keys", _near(_input_state.touch_front, 1.0)
 		and _input_state.touch_boost, _state())
 	_mouse(pad_at, false)
 	await _frames(2)

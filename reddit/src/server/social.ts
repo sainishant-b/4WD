@@ -8,12 +8,15 @@
 //    it may stand on its own as a top-level comment.
 //  - JOIN: subscribes the player to the game's subreddit.
 //
+// The app's own pinned comment on each day's post (the times thread) also
+// recalls the day before's podium, and on a Monday last week's champions.
+//
 // No Devvit imports here: everything takes a `Store`, and index.ts makes the
 // Reddit calls (tools/serve-local.ts fakes them).
 
-import type { Row, Streak } from '../shared/api.ts';
+import type { Medal, Row, Streak } from '../shared/api.ts';
 import { formatTime } from '../shared/format.ts';
-import { RETENTION_SECONDS, type Store, playerKey } from './daily.ts';
+import { RETENTION_SECONDS, type Recap, type Store, playerKey } from './daily.ts';
 
 /** The longest a player's own words may be (Reddit allows far more; keep it a comment, not an essay). */
 export const MAX_WORDS = 500;
@@ -24,17 +27,34 @@ export const COMMENT_COOLDOWN_SECONDS = 30;
 export const threadKey = (postId: string) => `thread:${postId}`;
 const cooldownKey = (username: string) => `commented:${username}`;
 
-/** The app's pinned comment on each Daily Circuit post: where plain times go. */
-export function threadText(day: number): string {
-  return (
+export const MEDAL_EMOJI: Record<Medal, string> = { gold: '🥇', silver: '🥈', bronze: '🥉' };
+const PLACES = ['🥇', '🥈', '🥉'] as const;
+
+/**
+ * The app's pinned comment on each Daily Circuit post: where plain times go,
+ * then the `recap` (the day before's podium; on a Monday, last week's
+ * champions), each player named as u/name.
+ */
+export function threadText(day: number, recap: Recap | null = null): string {
+  const parts = [
     `🏁 **Daily Circuit #${day}: times thread.** Finish the lap, then tap COMMENT on the ` +
-    'results card to post your time here (or reply with it yourself).'
-  );
+      'results card to post your time here (or reply with it yourself).',
+  ];
+  const line = (rows: Row[], value: (row: Row) => string): string =>
+    rows.map((row, i) => `${PLACES[i] ?? `#${row.rank}`} u/${row.name} ${value(row)}`).join(' · ');
+  if (recap?.podium.length) {
+    parts.push(`**Yesterday's podium, Circuit #${recap.day}:** ${line(recap.podium, (row) => formatTime(row.timeMs))}`);
+  }
+  if (recap?.champions.length) {
+    parts.push(`🏆 **Last week's championship:** ${line(recap.champions, (row) => `${row.points ?? 0} pts`)}`);
+  }
+  return parts.join('\n\n');
 }
 
-/** "🏁 0:41.23 on fourwd Daily Circuit #12 · #5 of 30 · 🔥 3-day streak". */
-export function scoreLine(day: number, me: Row, players: number, streak: Streak): string {
-  const parts = [`🏁 ${formatTime(me.timeMs)} on fourwd Daily Circuit #${day}`, `#${me.rank} of ${players}`];
+/** "🥈 0:41.23 on fourwd Daily Circuit #12 · #5 of 30 · 🔥 3-day streak" (🏁 without a medal). */
+export function scoreLine(day: number, me: Row, players: number, streak: Streak, medal: Medal | null = null): string {
+  const mark = medal ? MEDAL_EMOJI[medal] : '🏁';
+  const parts = [`${mark} ${formatTime(me.timeMs)} on fourwd Daily Circuit #${day}`, `#${me.rank} of ${players}`];
   if (streak.current > 1) parts.push(`🔥 ${streak.current}-day streak`);
   return parts.join(' · ');
 }

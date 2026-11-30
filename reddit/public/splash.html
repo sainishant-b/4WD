@@ -66,6 +66,17 @@
         </div>
       </dl>
 
+      <!-- The post's week, Monday to Sunday (splash.ts): a medal or a tick on
+           each day raced, this post's day ringed; a past day opens its post.
+           The player's record (circuits, medals, wins) sits beside the label. -->
+      <section class="week" id="week" aria-label="This week's circuits" hidden>
+        <div class="week-head">
+          <p class="week-label">This week</p>
+          <p class="career" id="career" hidden></p>
+        </div>
+        <ol class="week-days" id="week-days"></ol>
+      </section>
+
       <div class="actions">
         <button id="play" type="button">Drive</button>
         <button id="board" class="quiet" type="button">Leaderboard</button>

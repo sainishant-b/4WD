@@ -1,11 +1,13 @@
 // Inline post view: shows today's circuit (its name, and the track drawn as
 // the race looks at night with a racer lapping it: the day's generated
 // circuit from the server's init, or a hand-made level from tracks.ts) beside the
-// steering demo, and the viewer's standing; then opens the game full-screen. Kept tiny so the post paints instantly in the
+// steering demo, and the viewer's standing; then this week's strip (a medal or
+// tick on each day raced, a past day opening its post) with the viewer's record
+// beside it; then opens the game full-screen. Kept tiny so the post paints instantly in the
 // feed; the 36 MB engine only downloads after the player taps Drive.
 
-import { requestExpandedMode } from '@devvit/web/client';
-import type { CircuitShape, InitResponse } from '../shared/api.ts';
+import { navigateToPost, requestExpandedMode } from '@devvit/web/client';
+import type { Career, CircuitShape, InitResponse, WeekDay } from '../shared/api.ts';
 import { formatDate, formatTime } from './format.ts';
 import { TRACKS, type TrackShape } from './tracks.ts';
 
@@ -209,9 +211,88 @@ function renderToday(init: InitResponse): void {
   document.body.classList.add('has-today');
 }
 
+const WEEKDAY_NAMES: Record<string, string> = {
+  MON: 'Monday', TUE: 'Tuesday', WED: 'Wednesday', THU: 'Thursday', FRI: 'Friday', SAT: 'Saturday', SUN: 'Sunday',
+};
+
+/** A small medal disc (or tick, or empty ring) for the strip and the record. */
+function dot(kind: string): HTMLElement {
+  const node = document.createElement('span');
+  node.className = `dot ${kind}`.trim();
+  node.setAttribute('aria-hidden', 'true');
+  return node;
+}
+
+/**
+ * One day of the strip: its weekday, then a medal disc, a tick (raced, no
+ * medal) or an empty ring. A day before this post's with a post of its own is
+ * a button that opens that post (its circuit, its board).
+ */
+function weekChip(d: WeekDay, here: number): HTMLElement {
+  const opens = d.postId !== null && d.day !== here && !d.ahead;
+  const chip = document.createElement(opens ? 'button' : 'div');
+  const raced = d.timeMs !== null;
+  chip.className = ['day', raced ? 'raced' : '', d.day === here ? 'here' : '', d.ahead ? 'ahead' : '']
+    .filter(Boolean)
+    .join(' ');
+  const name = document.createElement('span');
+  name.className = 'day-name';
+  name.textContent = d.weekday;
+  chip.append(name, dot(d.medal ?? (raced ? 'done' : '')));
+  const what = d.timeMs === null
+    ? (d.ahead ? 'still to come' : 'not raced')
+    : `${formatTime(d.timeMs)}${d.medal ? `, ${d.medal}` : ''}`;
+  const label = `${WEEKDAY_NAMES[d.weekday] ?? d.weekday}, Circuit #${d.day}: ${what}`;
+  chip.setAttribute('aria-label', opens ? `${label}. Open its post` : label);
+  chip.title = label;
+  if (opens) {
+    (chip as HTMLButtonElement).type = 'button';
+    chip.addEventListener('click', () => {
+      try {
+        navigateToPost(d.postId as `t3_${string}`);
+      } catch (error) {
+        console.warn('cannot open that post here', error);   // tools/serve-local.ts has no Reddit
+      }
+    });
+  }
+  const item = document.createElement('li');
+  item.append(chip);
+  return item;
+}
+
+/** "12 raced · (gold) 5 (silver) 4 (bronze) 2 · 3 wins": only what the player has. */
+function renderCareer(career: Career | null): void {
+  const node = el('career');
+  node.replaceChildren();
+  if (!career || career.days === 0) {
+    node.hidden = true;
+    return;
+  }
+  node.append(`${career.days} raced`);
+  for (const medal of ['gold', 'silver', 'bronze'] as const) {
+    if (career[medal] > 0) node.append(dot(medal), String(career[medal]));
+  }
+  if (career.wins > 0) node.append(` · ${career.wins} win${career.wins === 1 ? '' : 's'}`);
+  if (career.weeks > 0) node.append(` · ${career.weeks} week${career.weeks === 1 ? '' : 's'} won`);
+  node.setAttribute(
+    'aria-label',
+    `Your record: ${career.days} circuits raced, ${career.gold} gold, ${career.silver} silver, ` +
+      `${career.bronze} bronze, ${career.wins} days won, ${career.weeks} weeks won`,
+  );
+  node.hidden = false;
+}
+
+function renderWeek(init: InitResponse): void {
+  if (!Array.isArray(init.week) || init.week.length !== 7) return;
+  el('week-days').replaceChildren(...init.week.map((d) => weekChip(d, init.day)));
+  renderCareer(init.career);
+  el('week').hidden = false;
+}
+
 function render(init: InitResponse): void {
   el('eyebrow').textContent = `Daily Circuit #${init.day} · ${formatDate(init.date)}`;
   renderToday(init);
+  renderWeek(init);
   el('stat-best').textContent = init.me ? formatTime(init.me.timeMs) : '--';
   el('stat-rank').textContent = init.me ? `#${init.me.rank}` : '--';
   el('stat-streak').textContent = String(init.streak.current);

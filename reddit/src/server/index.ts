@@ -3,10 +3,10 @@
 //   /api/*       called by the web view (splash page and the Godot game)
 //   /internal/*  called by Reddit: menu action, install trigger, daily cron
 //
-// The rules live in daily.ts (boards, streaks), flair.ts (the opt-in streak
-// flair), avatars.ts (snoovatars on the boards) and social.ts (the player's
-// own COMMENT and JOIN taps, and the pinned times thread); this file only
-// wires them to Devvit.
+// The rules live in daily.ts (boards, streaks, players' records, the podium
+// recap), flair.ts (the opt-in streak flair), avatars.ts (snoovatars on the
+// boards) and social.ts (the player's own COMMENT and JOIN taps, and the
+// pinned times thread); this file only wires them to Devvit.
 
 import { serve } from '@hono/node-server';
 import { context, createServer, getServerPort, reddit, redis } from '@devvit/web/server';
@@ -30,9 +30,12 @@ import {
   dayPostKey,
   getInit,
   getLeaderboard,
+  medalOf,
   postTitle,
   readPlayer,
+  recapOf,
   submitRun,
+  tallyDay,
 } from './daily.ts';
 import {
   type FlairSink,
@@ -138,12 +141,15 @@ app.post('/api/flair', async (c) => {
 
 /**
  * The app's pinned "times thread" comment on a Daily Circuit post, made the
- * first time it is needed (new posts get it at once, in ensureDailyPost).
+ * first time it is needed (new posts get it at once, in ensureDailyPost). It
+ * also recalls the day before's podium (and on a Monday last week's
+ * champions): the subreddit's daily moment for its fastest drivers.
  */
 async function ensureTimesThread(postId: PostId, day: number): Promise<CommentId> {
   const existing = await redis.get(threadKey(postId));
   if (existing) return existing as CommentId;
-  const comment = await reddit.submitComment({ id: postId, text: threadText(day), runAs: 'APP' });
+  const text = threadText(day, await recapOf(redis, day));
+  const comment = await reddit.submitComment({ id: postId, text, runAs: 'APP' });
   try {
     await comment.distinguish(true);   // pinned on top of the comments
   } catch (error) {
@@ -156,7 +162,7 @@ async function ensureTimesThread(postId: PostId, day: number): Promise<CommentId
 /** The viewer's time on this post's circuit as one line, or why there is none. */
 async function commentLine(username: string, day: number, now: number): Promise<string | null> {
   const init = await getInit(redis, day, username, now);
-  return init.me ? scoreLine(day, init.me, init.players, init.streak) : null;
+  return init.me ? scoreLine(day, init.me, init.players, init.streak, medalOf(day, init.me.timeMs)) : null;
 }
 
 // What COMMENT would post (the page shows it before the player confirms).
@@ -218,9 +224,16 @@ app.post('/api/join', async (c) => {
 
 /**
  * Creates the post for `day` unless one already exists. The cron job, the
- * install trigger and the menu action can all race to call this.
+ * install trigger and the menu action can all race to call this. The day
+ * before has ended by then, so its winner (and on a Monday the week's) is
+ * counted in their record first (once: tallyDay remembers).
  */
 async function ensureDailyPost(day: number): Promise<{ id: string; created: boolean }> {
+  try {
+    await tallyDay(redis, day - 1);
+  } catch (error) {
+    console.error('counting the day before\'s winner failed', error);   // the post still goes up
+  }
   const existing = await redis.get(dayPostKey(day));
   if (existing) return { id: existing, created: false };
 

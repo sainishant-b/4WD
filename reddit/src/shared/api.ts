@@ -18,6 +18,38 @@ export type Row = {
   avatar?: string;
 };
 
+/** A medal on a day's circuit: its times come from a bot's lap (tools/daily_tracks.gd). */
+export type Medal = 'gold' | 'silver' | 'bronze';
+
+/** One day of the post's week, for the splash's week strip. */
+export type WeekDay = {
+  day: number;
+  /** "MON" ... "SUN". */
+  weekday: string;
+  /** The viewer's best on that day's circuit, or null. */
+  timeMs: number | null;
+  medal: Medal | null;
+  /** That day's post ("t3_..."), or null when it has none (yet). */
+  postId: string | null;
+  /** True for a day that has not started yet. */
+  ahead: boolean;
+};
+
+/**
+ * A player's record over every Daily Circuit (counted from 2026-11-30): the
+ * circuits finished, the best medal on each, and the days and weeks won.
+ */
+export type Career = {
+  days: number;
+  gold: number;
+  silver: number;
+  bronze: number;
+  /** Days ended in first place on that day's board. */
+  wins: number;
+  /** Weeks ended in first place in the WEEK championship. */
+  weeks: number;
+};
+
 export type Streak = {
   /** Consecutive days finished, counting today or yesterday as the latest. */
   current: number;
@@ -106,6 +138,10 @@ export type InitResponse = {
   joined: boolean;
   /** The subreddit the post is in, without "r/" (for the JOIN button's label). */
   subreddit: string;
+  /** The post's week, Monday first: the viewer's time on each day, and its post. */
+  week: WeekDay[];
+  /** The viewer's record; null when logged out. */
+  career: Career | null;
 };
 
 /** POST /api/run — report a finished race. */

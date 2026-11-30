@@ -490,6 +490,154 @@ dd {
   font-variant-numeric: tabular-nums;
 }
 
+/* ---- This week: one chip a day, Monday to Sunday ---- */
+
+.week {
+  flex: none;
+  width: 100%;
+}
+
+.week[hidden],
+.career[hidden] {
+  display: none;
+}
+
+.week-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 2px 5px;
+}
+
+.week-head p {
+  margin: 0;
+}
+
+.week-label {
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.career {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.career .dot {
+  margin: 0 3px 0 7px;
+}
+
+.week-days {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.day {
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 0 5px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--ink), 0 3px 0 2px var(--ink);
+  color: var(--ink-muted);
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.day-name {
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+/* A medal disc, a tick for a finish without one, or an empty ring. */
+.dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--surface-inset);
+  vertical-align: -1px;
+}
+
+.dot.gold {
+  background: #ffc21a;
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+.dot.silver {
+  background: #d3dbe6;
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+.dot.bronze {
+  background: #e0955a;
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+.dot.done {
+  box-shadow: none;
+  background: var(--ink);
+  clip-path: polygon(14% 52%, 30% 38%, 44% 54%, 76% 18%, 90% 32%, 44% 82%);
+}
+
+.day.raced {
+  color: var(--ink-text);
+}
+
+/* This post's day: ringed in gold. */
+.day.here {
+  box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--gold), 0 3px 0 4px var(--ink);
+  color: var(--ink-text);
+}
+
+/* Days still to come. */
+.day.ahead {
+  background: transparent;
+  box-shadow: 0 0 0 2px var(--surface-inset);
+  color: var(--text-muted);
+  opacity: 0.55;
+}
+
+.day.ahead .dot {
+  box-shadow: inset 0 0 0 2px var(--text-muted);
+}
+
+/* A past day with a post: tap to open it and race that circuit. */
+button.day {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button.day:hover {
+  background: var(--surface-raised);
+}
+
+button.day:active {
+  transform: translateY(3px);
+  background: var(--surface-inset);
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+button.day:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 3px;
+}
+
 /* ---- Call to action: Drive, with the Leaderboard beside it ---- */
 
 .actions {
@@ -571,6 +719,10 @@ dd {
 
 @media (max-height: 420px) {
   .tagline {
+    display: none;
+  }
+
+  .week {
     display: none;
   }
 }

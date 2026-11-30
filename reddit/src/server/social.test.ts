@@ -27,6 +27,11 @@ test('the score line carries the time, the circuit, the place and a streak worth
   );
   // A one-day streak is just a finish: no flame.
   assert.equal(scoreLine(12, me, 30, { current: 1, best: 1 }), '🏁 0:41.23 on fourwd Daily Circuit #12 · #5 of 30');
+  // A medal leads the line instead of the flag.
+  assert.equal(
+    scoreLine(12, me, 30, { current: 1, best: 1 }, 'silver'),
+    '🥈 0:41.23 on fourwd Daily Circuit #12 · #5 of 30',
+  );
 });
 
 test('just the time goes in the times thread; the player\'s own words make it a comment of its own', () => {
@@ -49,6 +54,26 @@ test('a comment posted from the app account names its player', () => {
 test('the times thread tells players where their times go', () => {
   assert.match(threadText(12), /Daily Circuit #12/);
   assert.match(threadText(12), /COMMENT/);
+  assert.doesNotMatch(threadText(12), /podium|championship/, 'nothing to recall: no recap');
+});
+
+test('the times thread recalls yesterday’s podium, and on a Monday last week’s champions', () => {
+  const podium = [
+    { rank: 1, name: 'ana', timeMs: 38_120 },
+    { rank: 2, name: 'ben', timeMs: 39_500 },
+  ];
+  const text = threadText(13, { day: 12, podium, champions: [] });
+  assert.match(text, /\n\n\*\*Yesterday's podium, Circuit #12:\*\* 🥇 u\/ana 0:38\.12 · 🥈 u\/ben 0:39\.50$/);
+  const monday = threadText(15, {
+    day: 14,
+    podium,
+    champions: [
+      { rank: 1, name: 'cat', timeMs: 0, points: 87 },
+      { rank: 2, name: 'ana', timeMs: 0, points: 70 },
+      { rank: 3, name: 'ben', timeMs: 0, points: 61 },
+    ],
+  });
+  assert.match(monday, /🏆 \*\*Last week's championship:\*\* 🥇 u\/cat 87 pts · 🥈 u\/ana 70 pts · 🥉 u\/ben 61 pts$/);
 });
 
 test('one comment per player per cooldown, so a double tap never posts twice', async () => {

@@ -39,6 +39,14 @@ extends CharacterBody2D
 ## sounds come from its "Fx" child (car_fx.gd); a soft shadow stays on the
 ## ground under it.
 ##
+## Drawn between physics steps (2026-11-30, the user: players saw frame drops):
+## physics runs 60 times a second, so on a 90 / 120 / 144 Hz screen the car
+## and its camera (which turns with it) moved in uneven steps. Car.tscn turns
+## physics interpolation on for the car, so the engine draws it and the camera
+## where they are between two steps; the physics itself is unchanged. The
+## children this script adds animate in _process, so they draw as set
+## (`_unsmoothed`), riding on the car's smoothed transform.
+##
 ## It also reports wall contact: `wall_touched` fires once per NEW touch (one
 ## scrape or bounce is one touch), which game.gd counts toward game over. The
 ## collision box (Car.tscn, 38 x 60) covers the drawn tyres, so a hit happens
@@ -120,7 +128,7 @@ const CarFx := preload("res://scripts/car_fx.gd")
 @export_range(0.3, 1.0) var camera_zoom_portrait: float = 0.82
 
 # --- Boost -----------------------------------------------------------------
-# One press (W / Up, or the BOOST arm on either pad) fires ONE boost when the
+# One press (W / Up, or the BOOST key on either pad) fires ONE boost when the
 # meter is full: `boost_time` s of extra thrust and a raised speed ceiling,
 # enough for a straight (the user, 2026-11-25: "one boost for one stretch").
 # The meter empties as it burns, then refills over `boost_recharge` s; holding
@@ -202,16 +210,23 @@ func _ready() -> void:
 	_shadow.scale = Vector2(78.0, 104.0) / _shadow.texture.get_size()
 	_shadow.modulate = Color(Palette.BLACK, SHADOW_ALPHA)
 	_shadow.position = SHADOW_REST
-	add_child(_shadow)
+	add_child(_unsmoothed(_shadow))
 	move_child(_shadow, 0)
 
 	_look = CarLook.new()
 	_look.name = "Look"
-	add_child(_look)
+	add_child(_unsmoothed(_look))
 	_fx = CarFx.new()
 	_fx.name = "Fx"
 	_fx.car = self
-	add_child(_fx)
+	add_child(_unsmoothed(_fx))
+
+
+## `node` with physics interpolation off (see the header): it moves in
+## _process, and only the car's own transform is smoothed.
+func _unsmoothed(node: Node) -> Node:
+	node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	return node
 
 
 func _is_puppet() -> bool:

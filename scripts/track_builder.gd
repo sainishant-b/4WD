@@ -25,6 +25,7 @@ extends RefCounted
 const SPLINE_STEPS := 48     # spline evaluations per waypoint segment
 const SPACING := 10.0        # px between centre-line points
 const BEND_MARGIN := 24.0    # tightest bend radius = half the road width + this
+const LINES_KEPT := 16       # centre lines kept by centerline()
 const RELAX_PASSES := 400    # upper bound; the tracks settle in well under 100
 const RELAX_SPREAD := 3      # neighbours either side of a tight point that also ease
 const GATE_DEPTH := 28.0
@@ -45,6 +46,8 @@ const LAMP_EVERY := 30        # centre-line points between street lamps (alterna
 const LAMP_OUT := 18.0        # px beyond the casing where a lamp stands
 const TYRE_BEND := 150.0      # bends tighter than this get a tyre stack outside
 const DECOR_CLEARANCE := 24.0 # scenery keeps this far off any road edge
+
+static var _lines := {}   # centerline()'s results, by waypoints and road width
 
 const ConeScene := preload("res://scenes/Cone.tscn")
 const RampScene := preload("res://scenes/Ramp.tscn")
@@ -114,38 +117,90 @@ static func bend_radius(a: Vector2, b: Vector2, c: Vector2) -> float:
 ## Eases every bend tighter than `min_radius` by sliding its points toward the
 ## midpoint of their neighbours. Only the tight spots move; the rest of the
 ## line is left exactly where the spline put it.
+##
+## Each pass is: measure every bend, then move every point within
+## `RELAX_SPREAD` of a tight one halfway to its neighbours' midpoint (all from
+## the line as it was), and every 8th pass even the spacing out again. Only the
+## few points near a tight bend move, so a pass measures again only where a
+## point moved last time (anywhere else it is the same three points, so the
+## same radius) and touches only the moving points: the same line as measuring
+## everything every pass (checked on every track), ~7x faster (a twisty
+## circuit took ~300 ms natively, on the first screen on Reddit).
 static func _relax(points: PackedVector2Array, min_radius: float) -> PackedVector2Array:
 	var pts := points
+	var n := 0
+	var tight := {}                    # index -> true: bends tighter than min_radius
+	var mark := PackedByteArray()      # scratch flags, all 0 between uses
+	var measure := PackedInt32Array()  # points to measure again this pass
+	var all := true                    # measure every point (first pass, after a resample)
 	for pass_i in RELAX_PASSES:
-		var n := pts.size()
-		var tight := PackedByteArray()
-		tight.resize(n)
-		var any_tight := false
-		for i in n:
-			if bend_radius(pts[(i - 1 + n) % n], pts[i], pts[(i + 1) % n]) < min_radius:
-				tight[i] = 1
-				any_tight = true
-		if not any_tight:
+		if all:
+			n = pts.size()
+			mark.resize(n)
+			mark.fill(0)
+			tight.clear()
+			for i in n:
+				if bend_radius(pts[(i - 1 + n) % n], pts[i], pts[(i + 1) % n]) < min_radius:
+					tight[i] = true
+			all = false
+		else:
+			for i in measure:
+				if bend_radius(pts[(i - 1 + n) % n], pts[i], pts[(i + 1) % n]) < min_radius:
+					tight[i] = true
+				else:
+					tight.erase(i)
+		if tight.is_empty():
 			break
-		var next := pts.duplicate()
-		for i in n:
-			var near := false
+		var moving := PackedInt32Array()
+		for t: int in tight:
 			for k in range(-RELAX_SPREAD, RELAX_SPREAD + 1):
-				if tight[(i + k + n) % n] == 1:
-					near = true
-					break
-			if near:
-				var mid := (pts[(i - 1 + n) % n] + pts[(i + 1) % n]) * 0.5
-				next[i] = pts[i].lerp(mid, 0.5)
-		pts = next
+				var i := (t + k + n) % n
+				if mark[i] == 0:
+					mark[i] = 1
+					moving.append(i)
+		var moved := PackedVector2Array()
+		moved.resize(moving.size())
+		for m in moving.size():
+			var i := moving[m]
+			var mid := (pts[(i - 1 + n) % n] + pts[(i + 1) % n]) * 0.5
+			moved[m] = pts[i].lerp(mid, 0.5)
+		for m in moving.size():
+			pts[moving[m]] = moved[m]
+			mark[moving[m]] = 0
 		if pass_i % 8 == 7:
 			pts = resample(pts, SPACING)   # keep the spacing even so radii stay meaningful
+			all = true
+			continue
+		# A moved point changes its own bend and both neighbours'.
+		measure = PackedInt32Array()
+		for i in moving:
+			for k in range(-1, 2):
+				var j := (i + k + n) % n
+				if mark[j] == 0:
+					mark[j] = 1
+					measure.append(j)
+		for j in measure:
+			mark[j] = 0
 	return pts
 
 
 ## The finished centre line of a track dict: closed, evenly spaced, and never
-## bending tighter than the road can follow.
+## bending tighter than the road can follow. Kept for the tracks seen last
+## (`_lines`, by waypoints and width): working one out takes a few hundred ms
+## for a long twisty circuit in a browser, and Today's Circuit's picture, the
+## race and its mini map all want the same one.
 static func centerline(track: Dictionary) -> PackedVector2Array:
+	var key := "%d|%s" % [hash(track["centerline"]), track["road_width"]]
+	if _lines.has(key):
+		return _lines[key]
+	var line := _centerline(track)
+	if _lines.size() >= LINES_KEPT:
+		_lines.clear()   # the daily generator tries thousands of shapes
+	_lines[key] = line
+	return line
+
+
+static func _centerline(track: Dictionary) -> PackedVector2Array:
 	var waypoints: Array = track["centerline"]
 	var dense := PackedVector2Array()
 	var total := waypoints.size() * SPLINE_STEPS

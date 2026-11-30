@@ -4,22 +4,30 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   DAILY_ID_BASE,
+  FLOOR_OF_GOLD,
   LEVEL_IDS,
   WEEK_POINTS,
   circuitOfDay,
   dateOf,
   dayFromPostData,
   dayOf,
+  dayPostKey,
   getInit,
   getLeaderboard,
   hasDailyTrack,
   levelOfDay,
+  medalOf,
+  minTimeOf,
+  readPlayer,
+  recapOf,
+  tallyDay,
   weekDays,
   weekdayOf,
   msUntilNextDay,
   seedOf,
   submitRun,
 } from './daily.ts';
+import { bendRadius } from './circuit-shape.ts';
 import { DAILY_TRACKS } from './daily-tracks.ts';
 import { MemoryStore } from './memory-store.ts';
 
@@ -59,7 +67,8 @@ test('every day has a new generated circuit, its difficulty set by the weekday',
   assert.ok(DAILY_TRACKS.length >= 365, `${DAILY_TRACKS.length} days`);
   const shapes = new Set<string>();
   for (let day = 1; day <= DAILY_TRACKS.length; day++) {
-    const [tier, , , waypoints] = DAILY_TRACKS[day - 1] as (typeof DAILY_TRACKS)[number];
+    const [tier, , , gold, silver, bronze, waypoints] = DAILY_TRACKS[day - 1] as (typeof DAILY_TRACKS)[number];
+    assert.ok(gold > 0 && gold < silver && silver < bronze, `medal times day ${day}`);
     assert.equal(levelOfDay(day), DAILY_ID_BASE + day);
     // Day 1 was Monday 16 Nov 2026: Mondays are tier 1 (the easiest), Sundays tier 7.
     assert.equal(tier, weekdayOf(day) + 1, `day ${day}`);
@@ -94,6 +103,22 @@ test('the splash gets the day circuit’s outline', () => {
     assert.ok((shape.points[i + 1] as number) >= 0 && (shape.points[i + 1] as number) <= shape.height);
   }
   assert.ok(Math.abs(Math.hypot(...shape.startDir) - 1) < 0.01);
+});
+
+test('the splash outline eases its bends like the game: no spikes on the hard days', () => {
+  for (let day = 7; day <= 56; day += 7) {
+    const shape = circuitOfDay(day);
+    assert.ok(shape);
+    const n = shape.points.length / 2;
+    const at = (i: number): [number, number] => {
+      const k = ((i % n) + n) % n;
+      return [shape.points[k * 2] as number, shape.points[k * 2 + 1] as number];
+    };
+    for (let i = 0; i < n; i++) {
+      const r = bendRadius(at(i - 1), at(i), at(i + 1));
+      assert.ok(r >= shape.roadWidth / 2, `day ${day}: a ${r.toFixed(0)} px bend at point ${i}`);
+    }
+  }
 });
 
 test('a post plays its own day; anything else plays today', () => {
@@ -260,4 +285,96 @@ test('replaying an old post ranks but never extends the streak', async () => {
   assert.equal(init.isToday, false);
   assert.equal(init.levelId, levelOfDay(2));
   assert.equal(init.today?.id, levelOfDay(2));
+});
+
+test('a time far under the circuit’s gold is turned away (no made-up records)', async () => {
+  // Day 1's gold is 38.5 s: nothing under half of it is believable.
+  const floor = minTimeOf(1);
+  assert.equal(floor, Math.round(38_500 * FLOOR_OF_GOLD));
+  const store = new MemoryStore();
+  assert.equal((await dailyRun(store, 1, 'ana', 5_001, DAY_1)).accepted, false);
+  assert.equal((await dailyRun(store, 1, 'ana', floor - 1, DAY_1)).accepted, false);
+  assert.equal((await dailyRun(store, 1, 'ana', floor, DAY_1)).accepted, true);
+  // Every generated day has a floor well over the old 5 s, and well under its gold.
+  for (let day = 1; day <= DAILY_TRACKS.length; day++) {
+    const gold = (DAILY_TRACKS[day - 1] as (typeof DAILY_TRACKS)[number])[3] * 1000;
+    assert.ok(minTimeOf(day) > 5_000 && minTimeOf(day) <= gold * 0.5, `day ${day}`);
+  }
+  // Past the generated days only the old sanity bound is left.
+  assert.equal(minTimeOf(DAILY_TRACKS.length + 1), 5_000);
+});
+
+test('medals follow the game: at or under gold, silver, bronze', () => {
+  // Day 1: gold 38.5 s, silver 49, bronze 63.
+  assert.equal(medalOf(1, 38_500), 'gold');
+  assert.equal(medalOf(1, 38_501), 'silver');
+  assert.equal(medalOf(1, 49_000), 'silver');
+  assert.equal(medalOf(1, 63_000), 'bronze');
+  assert.equal(medalOf(1, 63_001), null);
+  assert.equal(medalOf(DAILY_TRACKS.length + 1, 1_000), null, 'a hand-made fallback day: no medal');
+});
+
+test('the player’s record counts each circuit once and keeps its best medal', async () => {
+  const store = new MemoryStore();
+  await dailyRun(store, 1, 'ana', 60_000, DAY_1);   // bronze
+  let ana = await readPlayer(store, 'ana');
+  assert.deepEqual([ana.days, ana.gold, ana.silver, ana.bronze], [1, 0, 0, 1]);
+  await dailyRun(store, 1, 'ana', 45_000, DAY_1);   // silver now
+  await dailyRun(store, 1, 'ana', 50_000, DAY_1);   // slower: nothing changes
+  ana = await readPlayer(store, 'ana');
+  assert.deepEqual([ana.days, ana.gold, ana.silver, ana.bronze], [1, 0, 1, 0]);
+  await dailyRun(store, 2, 'ana', 90_000, noonOf(2));   // a finish without a medal
+  ana = await readPlayer(store, 'ana');
+  assert.deepEqual([ana.days, ana.gold, ana.silver, ana.bronze], [2, 0, 1, 0]);
+  assert.equal(ana.streak, 2, 'the streak still counts as before');
+  const init = await getInit(store, 2, 'ana', noonOf(2));
+  assert.deepEqual(init.career, { days: 2, gold: 0, silver: 1, bronze: 0, wins: 0, weeks: 0 });
+  assert.equal((await getInit(store, 2, null, noonOf(2))).career, null, 'logged out: no record');
+});
+
+test('a day’s winner, and a week’s champion on Sunday, are counted once', async () => {
+  const store = new MemoryStore();
+  for (let day = 1; day <= 7; day++) {
+    await dailyRun(store, day, 'ana', 70_000, noonOf(day));
+    await dailyRun(store, day, 'ben', day <= 4 ? 60_000 : 80_000, noonOf(day));
+  }
+  for (let day = 1; day <= 7; day++) {
+    await tallyDay(store, day);
+    await tallyDay(store, day);   // the cron, the menu and the install can all get there
+  }
+  const [ana, ben] = [await readPlayer(store, 'ana'), await readPlayer(store, 'ben')];
+  assert.deepEqual([ben.wins, ana.wins], [4, 3]);
+  // Week 1: ben 4 x 25 + 3 x 18 = 154, ana 3 x 25 + 4 x 18 = 147.
+  assert.deepEqual([ben.weeks, ana.weeks], [1, 0]);
+});
+
+test('the recap: yesterday’s podium, and last week’s champions on a Monday', async () => {
+  const store = new MemoryStore();
+  assert.equal(await recapOf(store, 1), null, 'day 1 has no yesterday');
+  assert.equal(await recapOf(store, 3), null, 'nobody raced yesterday');
+  const names = ['ana', 'ben', 'cat', 'dan'];
+  for (let day = 1; day <= 7; day++) {
+    for (const [i, name] of names.entries()) await dailyRun(store, day, name, 60_000 + i * 1_000, noonOf(day));
+  }
+  const tuesday = await recapOf(store, 2);
+  assert.deepEqual(tuesday?.podium.map((row) => row.name), ['ana', 'ben', 'cat']);
+  assert.deepEqual(tuesday?.champions, []);
+  const monday = await recapOf(store, 8);
+  assert.equal(monday?.day, 7);
+  assert.deepEqual(monday?.champions.map((row) => [row.name, row.points]), [['ana', 175], ['ben', 126], ['cat', 105]]);
+});
+
+test('the week strip: each day of the post’s week with the viewer’s time, medal and post', async () => {
+  const store = new MemoryStore();
+  await store.set(dayPostKey(1), 't3_one');
+  await store.set(dayPostKey(3), 't3_three');
+  await dailyRun(store, 1, 'ana', 38_000, noonOf(3));   // gold, raced on Wednesday
+  const { week } = await getInit(store, 3, 'ana', noonOf(3));
+  assert.deepEqual(week.map((d) => d.weekday), ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']);
+  assert.deepEqual(week[0], { day: 1, weekday: 'MON', timeMs: 38_000, medal: 'gold', postId: 't3_one', ahead: false });
+  assert.deepEqual(week[1], { day: 2, weekday: 'TUE', timeMs: null, medal: null, postId: null, ahead: false });
+  assert.equal(week[2]?.postId, 't3_three');
+  assert.deepEqual(week.map((d) => d.ahead), [false, false, false, true, true, true, true]);
+  const loggedOut = await getInit(store, 3, null, noonOf(3));
+  assert.ok(loggedOut.week.every((d) => d.timeMs === null && d.medal === null));
 });

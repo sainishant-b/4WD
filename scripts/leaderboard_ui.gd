@@ -10,15 +10,23 @@ extends Control
 ## Elsewhere (Appwrite) there is one board per level, initials only, and a box
 ## to type a display name.
 ##
-## `_build()` runs again when `Layout` flips, narrowing the column and swapping
-## the row of board buttons for a < Board > stepper on a portrait phone.
+## `_build()` runs again when `Layout` flips, narrowing the column. The boards
+## are tabs between a < and a > button (the shown one gold, the others cream);
+## a portrait phone with more boards than fit (the seven level boards off
+## Reddit) gets a < Board > stepper instead. The arrows were key-cap pictures
+## until 2026-11-30, and the user clicked them: "these buttons ... are not
+## working".
 ##
 ## A board's rows fade in one after another; the player's own row (picked out
 ## in red-orange) then glides into view and glows twice.
+##
+## Keys: Left / Right step through the boards (the arrow buttons), R
+## refreshes, Esc goes back (UiFeel.bind_key).
 
 const WIDE_WIDTH := 560.0
 const ROWS := 25
 const AVATAR_PX := 30.0
+const PHONE_TABS := 3           # more boards than this on a phone -> a stepper
 
 const WEEK_SLOT := -1
 const DAY_SLOT := -2
@@ -28,8 +36,8 @@ var _rows_box: VBoxContainer
 var _scroll: ScrollContainer
 var _mine: PanelContainer = null   # the player's own row on the board shown
 var _status: Label
-var _board_btns: Array = []     # desktop: one toggle per board
-var _board_name: Label = null   # phone: the stepper's current board
+var _board_btns: Array = []     # one tab per board (not in the stepper)
+var _board_name: Label = null   # the stepper's current board
 
 
 func _ready() -> void:
@@ -117,8 +125,10 @@ func _build() -> void:
 	col.add_child(btn_row)
 	var refresh := _btn(btn_row, "Refresh", "ButtonSecondary")
 	refresh.pressed.connect(func(): _select(_board))
+	UiFeel.bind_key(refresh, [KEY_R])
 	var back := _btn(btn_row, "Back", "ButtonGhost")
 	back.pressed.connect(func(): Game.goto_menu())
+	UiFeel.bind_key(back, [KEY_ESCAPE])
 
 	_select(_board)
 
@@ -156,39 +166,45 @@ func _build_identity() -> Control:
 	return row
 
 
-## Board picker: a toggle per board on desktop. A phone has no room for that
-## many buttons in a row, so there it is a < Board > stepper.
+## Board picker: < [tab per board] > (the shown board's tab gold). A phone
+## has no room for seven tabs, so with more than `PHONE_TABS` boards it is a
+## < Board > stepper. The arrows step to the board before / after (wrapping)
+## and take Left / Right.
 func _build_picker(narrow: bool) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	if narrow:
-		var prev := _btn(row, "<", "ButtonGhost")
-		prev.custom_minimum_size = Vector2(56, 46)
-		prev.pressed.connect(func(): _select(posmod(_board - 1, _boards.size())))
+	if _boards.size() > 1:
+		_arrow(row, HudStyle.ICON_BACK, KEY_LEFT, -1)
+	if narrow and _boards.size() > PHONE_TABS:
 		_board_name = Label.new()
 		_board_name.custom_minimum_size = Vector2(170, 0)
 		_board_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_board_name.add_theme_font_size_override("font_size", 22)
 		HudStyle.style_title(_board_name)
 		row.add_child(_board_name)
-		var next := _btn(row, ">", "ButtonGhost")
-		next.custom_minimum_size = Vector2(56, 46)
-		next.pressed.connect(func(): _select(posmod(_board + 1, _boards.size())))
-		return row
-	for i in _boards.size():
-		var at := i
-		var b := Button.new()
-		b.text = _board_title(i)
-		b.toggle_mode = true
-		b.theme_type_variation = "ButtonGhost"
-		b.custom_minimum_size = Vector2(104, 42)
-		b.add_theme_font_size_override("font_size", 14)
-		b.focus_mode = Control.FOCUS_NONE
-		b.pressed.connect(func(): _select(at))
-		row.add_child(b)
-		_board_btns.append(b)
+	else:
+		for i in _boards.size():
+			var at := i
+			var b := _btn(row, _board_title(i), "ButtonGhost")
+			b.custom_minimum_size = Vector2(112 if narrow else 124, 46)
+			b.add_theme_font_size_override("font_size", 16)
+			b.pressed.connect(func(): _select(at))
+			_board_btns.append(b)
+	if _boards.size() > 1:
+		_arrow(row, HudStyle.ICON_NEXT, KEY_RIGHT, 1)
 	return row
+
+
+## A square cream arrow button that steps `step` boards along (wrapping).
+func _arrow(row: HBoxContainer, icon_path: String, key: Key, step: int) -> void:
+	var b := _btn(row, "", "ButtonGhost")
+	b.custom_minimum_size = Vector2(52, 46)
+	b.icon = HudStyle.icon(icon_path, Palette.TEXT, 22, 3.4)
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.expand_icon = false
+	b.pressed.connect(func(): _select(posmod(_board + step, _boards.size())))
+	UiFeel.bind_key(b, [key], [], false)   # the arrow is its own key cap
 
 
 func _btn(parent: Node, text: String, variation := "") -> Button:
@@ -230,7 +246,8 @@ func _board_id(at: int) -> int:
 func _select(at: int) -> void:
 	_board = at
 	for i in _board_btns.size():
-		_board_btns[i].button_pressed = (i == at)
+		# The shown board is the gold one; the rest stay cream.
+		_board_btns[i].theme_type_variation = "" if i == at else "ButtonGhost"
 	if _board_name != null:
 		_board_name.text = _board_title(at)
 	_clear_rows()

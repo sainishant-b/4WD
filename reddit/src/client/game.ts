@@ -7,14 +7,19 @@
 //
 // This replaces the inline <script> of Godot's default HTML shell, which
 // Reddit's web view CSP would block. `Engine` comes from index.js and
-// `GODOT_CONFIG` + `ENGINE_VERSION` from godot-config.js, both loaded before
-// this module. The engine files themselves come gzipped and cached through
-// engine-files.ts.
+// `GODOT_CONFIG` + `ENGINE_VERSION` / `GAME_VERSION` (the two caches' names)
+// from godot-config.js, both loaded before this module. The engine files
+// themselves come gzipped and cached through engine-files.ts.
+// background-audio.ts silences the game while the page is hidden (the phone's
+// home button), which the engine alone does not; frame-cap.ts keeps a phone's
+// 120 Hz screen from asking the engine for 120 frames a second.
 
 import { showLoginPrompt, showShareSheet } from '@devvit/web/client';
 import type { CommentPreview, CommentResponse, InitResponse } from '../shared/api.ts';
 import { avatarPng } from './avatar-image.ts';
+import { muteWhileHidden } from './background-audio.ts';
 import { serveEngineFiles } from './engine-files.ts';
+import { capFrameRate } from './frame-cap.ts';
 
 type GodotEngine = {
   startGame(overrides: { onProgress(current: number, total: number): void }): Promise<void>;
@@ -27,6 +32,7 @@ declare const Engine: {
 declare const GODOT_CONFIG: Record<string, unknown>;
 /** Hash of the exported engine; missing in a build made before index.wasm.gz existed. */
 declare const ENGINE_VERSION: string | undefined;
+declare const GAME_VERSION: string | undefined;
 
 /** What the Godot side sees through JavaScriptBridge.get_interface("FWS"). */
 type Bridge = {
@@ -280,7 +286,7 @@ void loadInit();
 // game's own legend shows (ui/hud_style.gd KEYBOARD_LEGEND / TOUCH_LEGEND).
 // A cap is a key ("A", "W", "<", ">", "^") or, on touch, a pad drawn like the
 // real one: "F" (front, red) or "R" (rear, gold), then which arm to press
-// ("<>", "^" = its BOOST arm). Between two caps "/" means either one. The car
+// ("<>", "^" = its BOOST key). Between two caps "/" means either one. The car
 // drives itself, so both lists are steering, boost and pause, key for arm.
 const KEYBOARD_LEGEND: [string[], string][] = [
   [['A', 'D'], 'Front'],
@@ -299,13 +305,13 @@ const ARROWS: Record<string, string[]> = {
   '^': ['2,8 6,3 10,8'],
   v: ['2,4 6,9 10,4'],
 };
-// A 32 px pad as HudStyle.pad_icon draws it: a ring in the pad's colour round
-// its three arms (steer left / right, BOOST on top), the one(s) to press lit
-// ('<>' both side arms; the BOOST arm lights gold).
-const PAD_ARMS: Record<string, [number, number]> = {
-  '^': [16, 8],
-  '<': [8, 16],
-  '>': [24, 16],
+// A 32 px pad as HudStyle.pad_icon draws it: its three keys touching, steer
+// left / right side by side and BOOST across the top (x, y, width, height), the
+// one(s) to press lit ('<>' both steering keys; the BOOST key lights gold).
+const PAD_KEYS: Record<string, [number, number, number, number]> = {
+  '^': [1, 1, 30, 9],
+  '<': [1, 11, 14.5, 14],
+  '>': [16.5, 11, 14.5, 14],
 };
 const PAD_LIT: Record<string, string[]> = { '^': ['^'], '<': ['<'], '>': ['>'], '<>': ['<', '>'] };
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -326,25 +332,23 @@ function arrow(token: string): SVGSVGElement {
 
 function padIcon(way: string): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 32 34');
+  svg.setAttribute('viewBox', '0 0 32 27');
   svg.setAttribute('aria-hidden', 'true');
   const lit = PAD_LIT[way] ?? [];
-  svg.append(
-    svgShape('circle', { cx: 16, cy: 18, r: 16, class: 'ink' }),
-    svgShape('circle', { cx: 16, cy: 16, r: 16, class: 'ink' }),
-    svgShape('circle', { cx: 16, cy: 16, r: 14, class: 'well' }),
-    svgShape('circle', { cx: 16, cy: 16, r: 12.5, class: 'ring' }),
-    ...Object.entries(PAD_ARMS).map(([arm, [x, y]]) =>
+  for (const [key, [x, y, width, height]] of Object.entries(PAD_KEYS)) {
+    const idle = key === '^' ? 'key-up' : 'key-up side';
+    svg.append(
+      svgShape('rect', { x, y: y + 1, width, height, rx: 2, class: 'ink' }), // the lip
       svgShape('rect', {
-        x: x - 3.8,
-        y: y - 3.8,
-        width: 7.6,
-        height: 7.6,
+        x,
+        y,
+        width,
+        height,
         rx: 2,
-        class: lit.includes(arm) ? (arm === '^' ? 'knob boost' : 'knob') : 'arm',
+        class: lit.includes(key) ? (key === '^' ? 'knob boost' : 'knob') : idle,
       }),
-    ),
-  );
+    );
+  }
   return svg;
 }
 
@@ -413,12 +417,19 @@ function capPixelRatio(max: number): void {
 }
 
 capPixelRatio(MAX_PIXEL_RATIO);
+muteWhileHidden(window, document); // before the engine makes its AudioContext
+// Phones and tablets (a finger, not a mouse): no more than ~110 frames a
+// second, so a 120 Hz screen draws an even 60 (frame-cap.ts). Desktops keep
+// every refresh: they draw a race in a few milliseconds.
+if (window.matchMedia?.('(pointer: coarse)').matches) capFrameRate(window);
 
 const missing = Engine.getMissingFeatures({ threads: false });
 if (missing.length > 0) {
   fail(new Error(`This browser is missing: ${missing.join(', ')}`));
 } else {
-  if (typeof ENGINE_VERSION === 'string') serveEngineFiles(ENGINE_VERSION);
+  if (typeof ENGINE_VERSION === 'string') {
+    serveEngineFiles(ENGINE_VERSION, typeof GAME_VERSION === 'string' ? GAME_VERSION : ENGINE_VERSION);
+  }
   new Engine(GODOT_CONFIG)
     .startGame({
       onProgress(current, total) {

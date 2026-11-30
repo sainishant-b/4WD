@@ -1,34 +1,75 @@
 extends Control
-## "How to Play": pictures, key caps and a word or two, no sentences (the user
-## asked for it short). Four tiles show the hook, each a little car with its
-## wheels turned, the keys (or thumb pads) that do it, and its name: FRONT,
-## REAR, SPIN TURN (opposite ways), SIDEWAYS (same way). Under them the one rule
-## (a red pip per hit: 5 hits = out, from game.gd `MAX_WALL_TOUCHES`), that the
-## car drives itself (AUTO GAS - JUST STEER), and the rest of the controls
-## (BOOST, pause) as key caps.
-## On touch the pads are drawn like the real ones (`HudStyle.pad_icon()`: the
-## red FRONT / gold REAR ring round its three arms, the one to press lit).
-## Shown once on first launch (and from the menu's "How to Play"). GOT IT -> menu.
-## On Reddit it is never forced: Today's Circuit has a How to Play button, and
-## GOT IT goes back to Today's Circuit.
+## How to Play: one cream card per control, stepped through with NEXT (or a tap
+## on the card itself): FRONT, REAR, SPIN TURN, SIDEWAYS, BOOST, then TIPS
+## (front + rear opposite ways = a tighter turn; turning slows you down) and
+## RULES (the car drives itself, 5 wall hits = out, pause). Each card has a
+## little car doing the move on a night road, the pads (touch,
+## `HudStyle.pad_icon()`) or keys that do it, its name and two or three words:
+## pictures and key caps, no sentences (the user asked for it short). Dots under
+## the card show where you are; BACK steps back (on the first card it leaves).
 ##
-## `_build()` runs again when `Layout` flips: the tiles go 2 x 2 on a portrait
-## phone, and touch shows the thumb pads instead of keys.
+## The very first race waits behind it (the user, 2026-11-29: "compulsory
+## before starting the race for the first time", on every device, Reddit too):
+## `Game.start_level()` comes here while `Game.has_seen_instructions()` is
+## false, and the last card's LET'S DRIVE carries on to that race; leaving
+## instead goes back to the level screen without racing. Opened from the menu
+## or Today's Circuit's How to Play button it is the same cards, and the last
+## one's GOT IT goes back (Reddit: Today's Circuit; elsewhere the menu).
+##
+## The car's moves are poses worked out every frame from a clock (`_process`):
+## only node positions and rotations change, nothing is redrawn. `_build()` runs
+## again when `Layout` flips and stays on the same card.
+## Keys: Enter (or Right / Space) = NEXT, Left = BACK, each shown as a cap on
+## its button (UiFeel.bind_key); Esc = leave.
 
-# One tile each: [front wheel deg, rear wheel deg, motion hint, keyboard caps,
-# touch caps as [arrow, pad] (pad 0 = left/front, red; 1 = right/rear, gold),
-# both-at-once, label].
-const Race := preload("res://scripts/game.gd")   # for MAX_WALL_TOUCHES
 
-const TILES := [
-	[24.0, 0.0, "forward", ["A", "D"], [["<>", 0]], false, "FRONT"],
-	[0.0, -24.0, "forward", ["<", ">"], [["<>", 1]], false, "REAR"],
-	[32.0, -32.0, "pivot", ["D", "<"], [[">", 0], ["<", 1]], true, "SPIN TURN"],
-	[32.0, 32.0, "side", ["D", ">"], [[">", 0], [">", 1]], true, "SIDEWAYS"],
+# One card each: [name, words, demo, pads (touch), keys]. A pad is [arm, side]
+# (side 0 = the left, FRONT pad, red; 1 = the right, REAR pad, gold); "+"
+# between two means both at once, "/" either one. TIPS and RULES fill their own
+# rows (`_show`).
+const CARDS := [
+	["FRONT", "NOSE TURNS", "front", [["<>", 0]], ["A", "D"]],
+	["REAR", "TAIL SWINGS", "rear", [["<>", 1]], ["<", ">"]],
+	["SPIN TURN", "OPPOSITE WAYS", "pivot", [[">", 0], "+", ["<", 1]], ["D", "+", "<"]],
+	["SIDEWAYS", "SAME WAY", "side", [[">", 0], "+", [">", 1]], ["D", "+", ">"]],
+	["BOOST", "ONE BURST A PRESS", "boost", [["^", 0], "/", ["^", 1]], ["W", "/", "^"]],
+	["TIPS", "", "tight", [], []],
+	["RULES", "", "auto", [], []],
 ]
+
+const ROAD_SPEED := 150.0   # px/s the road's dashes run past a cruising car
+const DASH := 40.0          # px from one centre dash to the next
+const WHEEL_LIT := Palette.GOLD
+const WHEEL_DIM := Palette.TEXT_LIGHT_MUTED
+
+var _step := 0
+var _forced := false          # standing in front of the first race
+var _card: Button
+var _slide: MarginContainer   # the card's contents; slides in on a new card
+var _content: VBoxContainer
+var _dots: Control
+var _back: Button
+var _next: Button
+
+# The current card's moving parts.
+var _demo := ""
+var _stage_size := Vector2.ZERO
+var _zoom := 1.0
+var _car: Node2D
+var _front_wheels: Array[Node2D] = []
+var _rear_wheels: Array[Node2D] = []
+var _flame: Node2D            # BOOST: the burst behind the car
+var _dashes: Control          # the road's centre dashes, slid along to drive
+var _clock := 0.0
+var _road_shift := 0.0
+var _turn_r := 50.0           # TIPS: the hairpin's radius ...
+var _path_s := 0.0            # ... how far round it the car is ...
+var _path_v := 170.0          # ... its speed (it slows in the turn) ...
+var _path_steer := 0.0        # ... and how far its wheels are turned (0..1)
 
 
 func _ready() -> void:
+	_forced = Game.race_after_instructions
 	Layout.changed.connect(_rebuild)
 	_build()
 
@@ -40,74 +81,511 @@ func _rebuild() -> void:
 
 func _build() -> void:
 	var narrow := Layout.portrait
-	var touch := Layout.touch
 
 	HudStyle.add_backdrop(self)
 
-	var title := _label("HOW TO PLAY", 36 if narrow else 48)
+	var title := _label("HOW TO PLAY", 34 if narrow else 44)
 	HudStyle.style_title(title)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	title.offset_top = 36.0 if narrow else 28.0
-	title.offset_bottom = title.offset_top + 68.0
+	title.offset_top = 28.0 if narrow else 20.0
+	title.offset_bottom = title.offset_top + 60.0
 	add_child(title)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.offset_top = title.offset_bottom
+	center.offset_bottom = -10.0
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
 
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 14 if narrow else 20)
-	center.add_child(vb)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 14)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(col)
 
-	var grid := GridContainer.new()
-	grid.columns = 2 if narrow else 4
-	grid.add_theme_constant_override("h_separation", 12 if narrow else 18)
-	grid.add_theme_constant_override("v_separation", 12)
-	for t in TILES:
-		grid.add_child(_tile(t, touch, narrow))
-	vb.add_child(_centered(grid))
+	# The card is one big button: a tap anywhere on it goes to the next card.
+	_card = Button.new()
+	_card.focus_mode = Control.FOCUS_NONE
+	_card.custom_minimum_size = Vector2(372, 486) if narrow else Vector2(600, 490)
+	for state in ["normal", "hover", "focus", "disabled"]:
+		_card.add_theme_stylebox_override(state, HudStyle.panel(18))
+	_card.add_theme_stylebox_override("pressed", HudStyle.panel(18, true))
+	_card.add_theme_stylebox_override("hover_pressed", HudStyle.panel(18, true))
+	_card.pressed.connect(_on_card)
+	col.add_child(_card)
 
-	# The car drives itself: the player only steers (and boosts).
-	var auto := _label("AUTO GAS - JUST STEER", 18 if narrow else 22)
-	auto.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	HudStyle.style_title(auto)
-	vb.add_child(auto)
+	_slide = MarginContainer.new()
+	_slide.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "right", "top", "bottom"]:
+		_slide.add_theme_constant_override("margin_" + side, 14)
+	_slide.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card.add_child(_slide)
+	# Name and stage keep their place from card to card; the rows centre in
+	# the room under the stage.
+	_content = VBoxContainer.new()
+	_content.add_theme_constant_override("separation", 10)
+	_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_slide.add_child(_content)
 
-	# The one rule.
-	var rule := HBoxContainer.new()
-	rule.alignment = BoxContainer.ALIGNMENT_CENTER
-	rule.add_theme_constant_override("separation", 10)
-	rule.add_child(_make_strikes())
-	var rule_text := _label("%d WALL HITS = OUT" % Race.MAX_WALL_TOUCHES, 20 if narrow else 24)
-	rule_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	HudStyle.style_title(rule_text)
-	rule.add_child(rule_text)
-	vb.add_child(rule)
+	_dots = Control.new()
+	_dots.custom_minimum_size = Vector2(0, 16)
+	_dots.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dots.draw.connect(_draw_dots)
+	col.add_child(_dots)
 
-	# Everything else, as the same key caps the race HUD shows.
-	var per_row := 2 if narrow else 4
-	vb.add_child(_centered(HudStyle.controls_legend(
-		touch, per_row, 15 if narrow else 17, ["FRONT", "REAR"], Palette.TEXT_LIGHT
-	)))
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(buttons)
+	_back = Button.new()
+	_back.text = "BACK"
+	_back.theme_type_variation = "ButtonGhost"
+	_back.icon = HudStyle.icon(HudStyle.ICON_BACK, Palette.TEXT, 20, 3.2)
+	_back.custom_minimum_size = Vector2(130 if narrow else 170, 56)
+	_back.add_theme_font_size_override("font_size", 20)
+	_back.pressed.connect(_go_back)
+	buttons.add_child(_back)
+	UiFeel.bind_key(_back, [KEY_LEFT])
+	_next = Button.new()   # gold primary (theme default)
+	_next.custom_minimum_size = Vector2(226 if narrow else 280, 56)
+	_next.add_theme_font_size_override("font_size", 22)
+	_next.pressed.connect(_go_next)
+	buttons.add_child(_next)
+	UiFeel.bind_key(_next, [KEY_ENTER], [KEY_RIGHT, KEY_SPACE])
 
-	var btn := Button.new()
-	btn.text = "GOT IT - LET'S DRIVE"   # gold primary CTA (theme default)
-	btn.custom_minimum_size = Vector2(320 if narrow else 340, 56)
-	btn.add_theme_font_size_override("font_size", 24)
-	btn.pressed.connect(_dismiss)
-	vb.add_child(_centered(btn))
+	_show()
 
 
-func _dismiss() -> void:
+## Fills the card for `_step`; `dir` (+1 forward, -1 back) slides it in.
+func _show(dir := 0) -> void:
+	for child in _content.get_children():
+		_content.remove_child(child)
+		child.queue_free()
+	_car = null
+	_dashes = null
+	_flame = null
+	_clock = 0.0
+	_road_shift = 0.0
+	_path_s = 0.0
+	_path_v = 170.0
+	_path_steer = 0.0
+
+	var narrow := Layout.portrait
+	var touch := Layout.touch
+	var card: Array = CARDS[_step]
+	var fs := 18 if narrow else 20
+
+	var heading := _label(card[0], 28 if narrow else 32)
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	HudStyle.style_sticker(heading, Palette.GOLD, 8)
+	_content.add_child(heading)
+
+	_content.add_child(_make_stage(Vector2(340, 220) if narrow else Vector2(540, 230), card[2]))
+
+	var rows := VBoxContainer.new()
+	rows.alignment = BoxContainer.ALIGNMENT_CENTER
+	rows.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rows.add_theme_constant_override("separation", 10)
+	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_content.add_child(rows)
+	match String(card[0]):
+		"TIPS":
+			# Front and rear turned opposite ways turn the car tightest; and any
+			# turn scrubs speed (car.gd), as the car on the stage shows.
+			var both: Array = [[">", 0], "+", ["<", 1]] if touch else ["D", "+", "<"]
+			rows.add_child(_row(_caps(both, touch, fs - 2), "TIGHTER TURN", fs))
+			rows.add_child(_row(_make_gauge(fs * 2.6), "TURNING SLOWS YOU", fs))
+		"RULES":
+			rows.add_child(_row(null, "AUTO GAS - JUST STEER", fs))
+			rows.add_child(_row(_make_strikes(), "%d WALL HITS = OUT" % Game.MAX_WALL_TOUCHES, fs))
+			var pause: Control = _make_pause_chip(fs * 2.0) if touch else HudStyle.cap("ESC", fs - 2)
+			rows.add_child(_row(pause, "PAUSE", fs))
+		_:
+			rows.add_child(_row(_caps(card[3] if touch else card[4], touch, fs - 2), card[1], fs))
+
+	_dots.queue_redraw()
+	var last := _step == CARDS.size() - 1
+	_next.text = ("LET'S DRIVE" if _forced else "GOT IT") if last else "NEXT"
+	if dir != 0:
+		_slide.modulate.a = 0.0
+		_slide.position.x = 28.0 * dir
+		var tw := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(_slide, "position:x", 0.0, 0.28)
+		tw.tween_property(_slide, "modulate:a", 1.0, 0.2)
+
+
+func _on_card() -> void:
+	if _step < CARDS.size() - 1:   # the last card waits for its button
+		_go_next()
+
+
+func _go_next() -> void:
+	if _step >= CARDS.size() - 1:
+		_finish()
+		return
+	_step += 1
+	_show(1)
+
+
+func _go_back() -> void:
+	if _step == 0:
+		_leave()
+		return
+	_step -= 1
+	_show(-1)
+
+
+## The last card's button: seen now, so no race waits behind it again.
+func _finish() -> void:
 	Game.mark_instructions_seen()
-	# "Let's drive": on Reddit that means Today's Circuit, one tap from the race.
-	if Reddit.is_available():
-		Game.goto_level_select()
+	if _forced:
+		Game.race_after_instructions = false
+		Game.start_level(Game.current_level)
+	else:
+		_leave()
+
+
+func _leave() -> void:
+	if _forced:
+		# Back to the level screen it was about to race from, in the same mode.
+		Game.race_after_instructions = false
+		Transition.change_scene(Game.SCENE_LEVEL_SELECT)
+	elif Reddit.is_available():
+		Game.goto_level_select()   # Today's Circuit, one tap from the race
 	else:
 		Game.goto_menu()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	# (Keyboard keys reach NEXT / BACK first, through UiFeel.bind_key; this is
+	# Esc, and the same moves on a gamepad.)
+	var act: Callable
+	if event.is_action_pressed("ui_right") or event.is_action_pressed("ui_accept"):
+		act = _go_next
+	elif event.is_action_pressed("ui_left"):
+		act = _go_back
+	elif event.is_action_pressed("ui_cancel"):
+		act = _leave
+	else:
+		return
+	get_viewport().set_input_as_handled()   # first: leaving can take this screen out of the tree
+	act.call()
+
+
+# --- The stage: a car doing the card's move ---------------------------------
+
+## A dark well holding the move: a night road whose dashes run past (TIPS: a
+## hairpin instead) and the car on it. Every piece is placed once here; only
+## `_process` moves them.
+func _make_stage(size: Vector2, demo: String) -> Control:
+	_demo = demo
+	_stage_size = size
+	var narrow := Layout.portrait
+	var stage := Panel.new()
+	stage.custom_minimum_size = size
+	stage.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	stage.clip_contents = true
+	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var well := StyleBoxFlat.new()
+	well.bg_color = Palette.FIELD
+	well.set_corner_radius_all(12)
+	well.anti_aliasing = true
+	stage.add_theme_stylebox_override("panel", well)
+	var c := size * 0.5
+
+	var lit_front := demo in ["front", "pivot", "side", "tight"]
+	var lit_rear := demo in ["rear", "pivot", "side", "tight"]
+	if demo == "tight":
+		_zoom = 1.15 if narrow else 1.3
+		_turn_r = 52.0 if narrow else 60.0
+		# The hairpin: white limit lines under a road ribbon, round the car's path.
+		var pts := PackedVector2Array()
+		var y0 := c.y + 40.0 * _zoom
+		var yc := -c.y + _turn_r + 40.0 * _zoom
+		var total := (y0 - yc) * 2.0 + PI * _turn_r
+		var s := 0.0
+		while s <= total:
+			pts.append(c + _path_point(minf(s, total), y0, yc)[0])
+			s += 6.0
+		pts.append(c + _path_point(total, y0, yc)[0])
+		var road_w := 58.0 * _zoom
+		for layer: Array in [[road_w + 6.0, Palette.TEXT_LIGHT], [road_w, Palette.ROAD]]:
+			var ribbon := Line2D.new()
+			ribbon.points = pts
+			ribbon.width = layer[0]
+			ribbon.default_color = layer[1]
+			ribbon.joint_mode = Line2D.LINE_JOINT_ROUND
+			ribbon.antialiased = true
+			stage.add_child(ribbon)
+	else:
+		_zoom = 1.5 if narrow else 1.7
+		var rw := roundf(size.x * 0.54)
+		_rect(stage, Vector2(c.x - rw * 0.5, 0), Vector2(rw, size.y), Palette.ROAD)
+		_rect(stage, Vector2(c.x - rw * 0.5, 0), Vector2(3, size.y), Palette.TEXT_LIGHT)
+		_rect(stage, Vector2(c.x + rw * 0.5 - 3.0, 0), Vector2(3, size.y), Palette.TEXT_LIGHT)
+		_dashes = Control.new()
+		_dashes.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_dashes.position = Vector2(0, -DASH)
+		stage.add_child(_dashes)
+		for i in int(size.y / DASH) + 2:
+			_rect(_dashes, Vector2(c.x - 2.0, i * DASH), Vector2(4, 18), Color(Palette.TEXT_LIGHT, 0.28))
+
+	_car = _make_car(lit_front, lit_rear, demo == "boost")
+	_car.position = c
+	stage.add_child(_car)
+
+	# The rim on top, so the road meets a clean rounded edge.
+	var rim := Panel.new()
+	rim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var line := StyleBoxFlat.new()
+	line.draw_center = false
+	line.border_color = Palette.INK
+	line.set_border_width_all(3)
+	line.set_corner_radius_all(12)
+	line.anti_aliasing = true
+	rim.add_theme_stylebox_override("panel", line)
+	stage.add_child(rim)
+	return stage
+
+
+## The top-down car of the old How to Play tiles, at `_zoom`: the wheels this
+## card steers are gold, the others dim. `flame` adds BOOST's burst behind it.
+func _make_car(lit_front: bool, lit_rear: bool, flame: bool) -> Node2D:
+	var car := Node2D.new()
+	car.scale = Vector2(_zoom, _zoom)
+	if flame:
+		_flame = Node2D.new()
+		_flame.position = Vector2(0, 21)
+		_flame.modulate.a = 0.0
+		var fire := Polygon2D.new()
+		fire.color = Palette.GOLD
+		fire.polygon = PackedVector2Array([Vector2(-9, 0), Vector2(9, 0), Vector2(0, 26)])
+		_flame.add_child(fire)
+		car.add_child(_flame)
+	_poly(car, [Vector2(-13, -22), Vector2(13, -22), Vector2(13, 22), Vector2(-13, 22)], Palette.POP)
+	_poly(car, [Vector2(0, -27), Vector2(7, -20), Vector2(-7, -20)], Palette.GOLD)
+	_front_wheels.clear()
+	_rear_wheels.clear()
+	for side in [-1.0, 1.0]:
+		_front_wheels.append(_wheel(car, Vector2(15.0 * side, -15.0), lit_front))
+		_rear_wheels.append(_wheel(car, Vector2(15.0 * side, 15.0), lit_rear))
+	return car
+
+
+func _wheel(car: Node2D, pos: Vector2, lit: bool) -> Node2D:
+	var w := _poly(car, [Vector2(-3, -8), Vector2(3, -8), Vector2(3, 8), Vector2(-3, 8)],
+		WHEEL_LIT if lit else WHEEL_DIM)
+	w.position = pos
+	return w
+
+
+func _poly(parent: Node, points: Array, color: Color) -> Polygon2D:
+	var p := Polygon2D.new()
+	p.color = color
+	p.polygon = PackedVector2Array(points)
+	parent.add_child(p)
+	HudStyle.feather(p)
+	return p
+
+
+func _rect(parent: Control, pos: Vector2, size: Vector2, color: Color) -> void:
+	var r := ColorRect.new()
+	r.color = color
+	r.position = pos
+	r.size = size
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(r)
+
+
+## Poses the car for the card's move, from the clock. Turning the car follows
+## its wheels: front wheels swing the nose round the rear axle, rear wheels the
+## tail round the front one; opposite ways spin it on the spot, the same way
+## slide it across.
+func _process(delta: float) -> void:
+	if _car == null or not is_instance_valid(_car):
+		return
+	_clock += delta
+	var c := _stage_size * 0.5
+	var z := _zoom
+	var front := 0.0   # wheel angles, degrees (+ = turned right)
+	var rear := 0.0
+	var speed := ROAD_SPEED
+	match _demo:
+		"front":
+			var ph := TAU * _clock / 2.6
+			front = 26.0 * cos(ph)
+			var yaw := 0.3 * sin(ph)
+			_car.rotation = yaw
+			_car.position = c + Vector2(0, 15.0 * z) + Vector2(0, -15.0 * z).rotated(yaw)
+		"rear":
+			var ph := TAU * _clock / 2.6
+			rear = -26.0 * cos(ph)
+			var yaw := 0.3 * sin(ph)
+			_car.rotation = yaw
+			_car.position = c - Vector2(0, 15.0 * z) + Vector2(0, 15.0 * z).rotated(yaw)
+		"pivot":
+			front = 30.0
+			rear = -30.0
+			speed = 0.0
+			_car.rotation = TAU * fmod(_clock, 2.4) / 2.4
+		"side":
+			var ph := TAU * _clock / 2.6
+			front = 28.0 * cos(ph)
+			rear = front
+			_car.position = c + Vector2(sin(ph) * 26.0 * z, 0)
+		"boost":
+			# One burst a press: the road rushes past, the flame flares, then both settle.
+			var u := fmod(_clock, 2.6)
+			var k := 0.0 if u < 0.5 else exp(-(u - 0.5) * 3.0)
+			speed = ROAD_SPEED + 480.0 * k
+			_car.position = c + Vector2(0, -16.0 * k)
+			_flame.scale = Vector2(1.0, 0.3 + k)
+			_flame.modulate.a = k
+		"tight":
+			_pose_tight(delta, c)
+			return
+	if _dashes != null:
+		_road_shift = fmod(_road_shift + speed * delta, DASH)
+		_dashes.position.y = _road_shift - DASH
+	_set_wheels(front, rear)
+
+
+## TIPS: up the hairpin's left leg, round its tight end with front and rear
+## turned opposite ways (slowing for it), and away down the right leg.
+func _pose_tight(delta: float, c: Vector2) -> void:
+	var y0 := c.y + 40.0 * _zoom
+	var yc := -c.y + _turn_r + 40.0 * _zoom
+	var straight := y0 - yc
+	var turning := _path_s > straight - 30.0 and _path_s < straight + PI * _turn_r
+	_path_v = lerpf(_path_v, 60.0 if turning else 170.0, 1.0 - exp(-5.0 * delta))
+	_path_steer = lerpf(_path_steer, 1.0 if turning else 0.0, 1.0 - exp(-8.0 * delta))
+	_path_s = fmod(_path_s + _path_v * delta, straight * 2.0 + PI * _turn_r)
+	var at := _path_point(_path_s, y0, yc)
+	_car.position = c + at[0]
+	_car.rotation = at[1] + PI * 0.5
+	_set_wheels(30.0 * _path_steer, -30.0 * _path_steer)
+
+
+## A point `s` px along the hairpin (from the stage's centre) and the heading
+## there: [position, angle].
+func _path_point(s: float, y0: float, yc: float) -> Array:
+	var r := _turn_r
+	var straight := y0 - yc
+	if s < straight:
+		return [Vector2(-r, y0 - s), -PI * 0.5]
+	s -= straight
+	if s < PI * r:
+		var th := PI + s / r
+		return [Vector2(r * cos(th), yc + r * sin(th)), atan2(cos(th), -sin(th))]
+	return [Vector2(r, yc + s - PI * r), PI * 0.5]
+
+
+func _set_wheels(front_deg: float, rear_deg: float) -> void:
+	for w in _front_wheels:
+		w.rotation = deg_to_rad(front_deg)
+	for w in _rear_wheels:
+		w.rotation = deg_to_rad(rear_deg)
+
+
+# --- Rows: icon + words -----------------------------------------------------
+
+func _row(icon: Control, words: String, fs: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if icon != null:
+		row.add_child(icon)
+	var l := _label(words, fs)
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.size_flags_vertical = Control.SIZE_FILL
+	HudStyle.style_panel_label(l, Palette.TEXT)
+	row.add_child(l)
+	return row
+
+
+## The pads (touch) or key caps (keyboard) that do a move, "+" / "/" between.
+func _caps(tokens: Array, touch: bool, fs: int) -> HBoxContainer:
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 5)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for t in tokens:
+		if t is String and (t == "+" or t == "/"):
+			var joiner := _label(t, fs)
+			joiner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			joiner.size_flags_vertical = Control.SIZE_FILL
+			HudStyle.style_panel_label(joiner, Palette.TEXT_MUTED)
+			box.add_child(joiner)
+		elif touch:
+			box.add_child(HudStyle.pad_icon(t[0], fs + 26.0, Palette.POP if int(t[1]) == 0 else Palette.GOLD))
+		else:
+			box.add_child(HudStyle.cap(t, fs))
+	return box
+
+
+## A small speed gauge with its needle down low.
+func _make_gauge(side: float) -> Control:
+	var g := Control.new()
+	g.custom_minimum_size = Vector2(side, side * 0.72)
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	g.draw.connect(func() -> void:
+		var r := side * 0.42
+		var c := Vector2(g.size.x * 0.5, g.size.y * 0.5 + r * 0.5)   # the dial's middle, centred
+		g.draw_arc(c, r, PI * 0.95, PI * 2.05, 32, Palette.INK, 3.0, true)
+		g.draw_line(c, c + Vector2.from_angle(PI * 1.15) * r * 0.85, Palette.POP, 3.0, true)
+		g.draw_circle(c, 3.5, Palette.INK, true, -1.0, true)
+	)
+	return g
+
+
+## The race's pause button (touch), as an icon: a cream chip with two bars.
+func _make_pause_chip(side: float) -> Control:
+	var p := Panel.new()
+	p.custom_minimum_size = Vector2(side, side)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_theme_stylebox_override("panel", HudStyle.panel(10))
+	var bar := HudStyle.pill(Palette.TEXT, 2)
+	p.draw.connect(func() -> void:
+		var b := Vector2(maxf(4.0, side * 0.11), side * 0.36)
+		for sgn in [-1.0, 1.0]:
+			var centre: Vector2 = Vector2(p.size.x, p.size.y - HudStyle.LIP) * 0.5 + Vector2(sgn * b.x * 0.95, 0.0)
+			p.draw_style_box(bar, Rect2(centre - b * 0.5, b))
+	)
+	return p
+
+
+## The wall-hit pips, all red, as the race HUD shows them once every hit is used.
+func _make_strikes() -> Control:
+	var box := Control.new()
+	var n: int = Game.MAX_WALL_TOUCHES
+	const GAP := 22.0
+	box.custom_minimum_size = Vector2(GAP * (n - 1) + 24.0, 30)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.draw.connect(func() -> void:
+		var c := box.size * 0.5
+		for i in n:
+			var at := c + Vector2((i - (n - 1) * 0.5) * GAP, 0.0)
+			box.draw_circle(at + Vector2(0, 2), 9.5, Palette.INK, true, -1.0, true)   # the lip
+			box.draw_circle(at, 9.5, Palette.INK, true, -1.0, true)
+			box.draw_circle(at, 7.0, Palette.DANGER, true, -1.0, true)
+	)
+	return box
+
+
+## Where you are: one dot a card, the current one gold, the ones seen cream.
+func _draw_dots() -> void:
+	var n := CARDS.size()
+	var mid := _dots.size * 0.5
+	for i in n:
+		var c := mid + Vector2((i - (n - 1) * 0.5) * 22.0, 0.0)
+		if i == _step:
+			_dots.draw_circle(c, 7.5, Palette.INK, true, -1.0, true)
+			_dots.draw_circle(c, 5.5, Palette.GOLD, true, -1.0, true)
+		else:
+			_dots.draw_circle(c, 5.0, Palette.SURFACE if i < _step else Color(Palette.SURFACE, 0.35), true, -1.0, true)
 
 
 func _label(text: String, size: int) -> Label:
@@ -115,155 +593,3 @@ func _label(text: String, size: int) -> Label:
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
 	return l
-
-
-func _centered(child: Control) -> CenterContainer:
-	var c := CenterContainer.new()
-	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	c.add_child(child)
-	return c
-
-
-## One tile: the car picture, the caps that do it, and its name, on a cream card.
-func _tile(t: Array, touch: bool, narrow: bool) -> Control:
-	var panel := PanelContainer.new()
-	var sb := HudStyle.panel(14)
-	sb.set_content_margin_all(10)
-	panel.add_theme_stylebox_override("panel", sb)
-	panel.custom_minimum_size = Vector2(186 if narrow else 236, 0)
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(box)
-
-	var car := _make_car(t[0], t[1], t[2], 1.0 if narrow else 1.35)
-	car.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	box.add_child(car)
-
-	var caps := HBoxContainer.new()
-	caps.alignment = BoxContainer.ALIGNMENT_CENTER
-	caps.add_theme_constant_override("separation", 5)
-	caps.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var fs := 16 if narrow else 18
-	var tokens: Array = t[4] if touch else t[3]
-	for k in tokens.size():
-		if k > 0 and t[5]:
-			var plus := _label("+", fs)
-			plus.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			HudStyle.style_panel_label(plus, Palette.TEXT_MUTED)
-			caps.add_child(plus)
-		if touch:
-			var pad: Array = tokens[k]
-			caps.add_child(HudStyle.pad_icon(pad[0], fs + 26.0, Palette.POP if pad[1] == 0 else Palette.GOLD))
-		else:
-			caps.add_child(HudStyle.cap(tokens[k], fs))
-	box.add_child(caps)
-
-	var word := _label(t[6], 18 if narrow else 20)
-	word.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	HudStyle.style_sticker(word, Palette.GOLD, 6)
-	box.add_child(word)
-	return panel
-
-
-## A small top-down car icon with the front/rear wheels turned by the given
-## angles, plus a motion hint ("forward" | "side" | "pivot"). Wheels that are
-## turned are drawn bright, straight ones dim, so the eye goes to the steering.
-func _make_car(front_deg: float, rear_deg: float, hint: String, zoom: float) -> Control:
-	var box := Control.new()
-	# The car drawing reaches ~45 px either side of its centre and ~42 px above it.
-	box.custom_minimum_size = Vector2(100, 84) * zoom
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Drawn at 1x round (0, 0) on a scaled Node2D, so one set of numbers serves every size.
-	var art := Node2D.new()
-	art.position = box.custom_minimum_size * 0.5 + Vector2(0, 2) * zoom
-	art.scale = Vector2(zoom, zoom)
-	box.add_child(art)
-	var c := Vector2.ZERO
-
-	var body := Polygon2D.new()
-	body.color = Palette.POP
-	body.polygon = PackedVector2Array([
-		c + Vector2(-13, -22), c + Vector2(13, -22), c + Vector2(13, 22), c + Vector2(-13, 22)])
-	art.add_child(body)
-	HudStyle.feather(body)
-
-	var nose := Polygon2D.new()
-	nose.color = Palette.GOLD
-	nose.polygon = PackedVector2Array([c + Vector2(0, -27), c + Vector2(7, -20), c + Vector2(-7, -20)])
-	art.add_child(nose)
-	HudStyle.feather(nose)
-
-	_add_wheel(art, c + Vector2(-15, -15), front_deg)
-	_add_wheel(art, c + Vector2(15, -15), front_deg)
-	_add_wheel(art, c + Vector2(-15, 15), rear_deg)
-	_add_wheel(art, c + Vector2(15, 15), rear_deg)
-
-	_add_hint(art, c, hint)
-	return box
-
-
-## Three red pips, as the race HUD shows them once every wall hit is used up.
-func _make_strikes() -> Control:
-	var box := Control.new()
-	var n: int = Race.MAX_WALL_TOUCHES
-	const GAP := 24.0
-	box.custom_minimum_size = Vector2(GAP * (n - 1) + 26.0, 40)
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.draw.connect(func() -> void:
-		var c := box.size * 0.5
-		for i in n:
-			var at := c + Vector2((i - (n - 1) * 0.5) * GAP, 0.0)
-			box.draw_circle(at + Vector2(0, 2), 10.5, Palette.INK, true, -1.0, true)   # the lip
-			box.draw_circle(at, 10.5, Palette.INK, true, -1.0, true)
-			box.draw_circle(at, 8.0, Palette.DANGER, true, -1.0, true)
-	)
-	return box
-
-
-func _add_wheel(box: Node, pos: Vector2, deg: float) -> void:
-	var w := Polygon2D.new()
-	# Turned wheels in full ink, straight ones faded: the wheel angle is the
-	# whole point of the diagram.
-	w.color = Palette.TEXT if absf(deg) > 0.1 else Palette.TEXT_DIM
-	w.polygon = PackedVector2Array([Vector2(-3, -8), Vector2(3, -8), Vector2(3, 8), Vector2(-3, 8)])
-	w.position = pos
-	w.rotation = deg_to_rad(deg)
-	box.add_child(w)
-	HudStyle.feather(w)
-
-
-func _add_hint(box: Node, c: Vector2, hint: String) -> void:
-	var col := Palette.POP
-	if hint == "forward":
-		_line(box, [c + Vector2(34, 6), c + Vector2(34, -30)], col)
-		_arrowhead(box, c + Vector2(34, -30), Vector2(0, -1), col)
-	elif hint == "side":
-		var d := Vector2(0.8, -0.6).normalized()
-		_line(box, [c, c + d * 42.0], col)
-		_arrowhead(box, c + d * 42.0, d, col)
-	elif hint == "pivot":
-		var pts: Array[Vector2] = []
-		var r := 30.0
-		for i in range(0, 25):
-			var a := deg_to_rad(-50.0 + i * 9.0)
-			pts.append(c + Vector2(cos(a), sin(a)) * r)
-		_line(box, pts, col)
-		var ae := deg_to_rad(-50.0 + 24 * 9.0)
-		_arrowhead(box, pts[pts.size() - 1], Vector2(-sin(ae), cos(ae)), col)
-
-
-func _line(box: Node, pts: Array, col: Color) -> void:
-	var l := Line2D.new()
-	l.width = 3.0
-	l.default_color = col
-	l.antialiased = true
-	l.points = PackedVector2Array(pts)
-	box.add_child(l)
-
-
-func _arrowhead(box: Node, tip: Vector2, dir: Vector2, col: Color) -> void:
-	var perp := Vector2(-dir.y, dir.x)
-	_line(box, [tip - dir * 9.0 + perp * 5.0, tip, tip - dir * 9.0 - perp * 5.0], col)

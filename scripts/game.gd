@@ -10,32 +10,28 @@ extends Node2D
 ## its time is kept, as a casual personal best for that speed.
 ##
 ## Wall-hit limit (ranked): every new touch of a track wall is counted across
-## the race. The first four get a warning; the fifth (`MAX_WALL_TOUCHES`) ends
-## the race as GAME OVER, with nothing saved and the next level not unlocked.
-## The HUD pips, How to Play and the level screen all read the limit from here.
+## the race. The first four get a warning; the fifth (`Game.MAX_WALL_TOUCHES`)
+## ends the race as GAME OVER, with nothing saved and the next level not
+## unlocked. The HUD pips, How to Play and the level screen read the same one.
 ## Single-player only (the hidden multiplayer has no fail flow).
 ##
 ## The car drives itself and has no reverse (since 2026-11-25), so it can end
 ## up nose-in against a wall: crawling slower than `STUCK_SPEED` for
-## `STUCK_TIME` s brings up the HUD's RESTART button (R on a keyboard), which
+## `STUCK_TIME` s brings up the HUD's RESTART button (R on a keyboard, its key), which
 ## goes again once the car gets moving.
 ##
-## A newcomer (`Game.is_newcomer()`) sees the two moves under the car through
-## the countdown and `MOVES_HINT_AFTER_GO` s after GO. Leaving the game mid-race
-## (another app or tab, a click outside the page) pauses it (`Game.auto_pause`),
-## so the car is not left driving itself into a wall.
+## Leaving the game mid-race (another app or tab, a click outside the page)
+## pauses it (`Game.auto_pause`), so the car is not left driving itself into a
+## wall. The countdown shows only the timer, the mini map and the start lights
+## (the HUD keeps the rest back until GO).
 
 const CheckpointScene := preload("res://scenes/Checkpoint.tscn")
 const CarScene := preload("res://scenes/Car.tscn")
 
 enum State { COUNTDOWN, RACING, FINISHED }
 
-# The touch that ends the race. 3 until 2026-11-21, when the user found the
-# game "still very difficult" and asked for 5.
-const MAX_WALL_TOUCHES := 5
 const STUCK_SPEED := 30.0   # px/s: slower than this counts as stuck ...
 const STUCK_TIME := 3.0     # ... for this long, and RESTART comes up
-const MOVES_HINT_AFTER_GO := 3.0   # s the newcomer's moves hint stays after GO
 
 @onready var _cars := $Cars
 @onready var _hud := $HUD
@@ -92,13 +88,9 @@ func _ready() -> void:
 	_hud.ui_action.connect(_on_ui_action)
 	_hud.set_level_name(String(_lv["name"]) + (" · " + Game.speed_name() if _casual else ""))
 	_hud.set_lap(1, _laps)
-	_hud.set_best(Game.casual_best(_level_idx) if _casual else Game.best_time(_level_idx))
-	_hud.set_best_lap(Game.casual_best_lap(_level_idx) if _casual else Game.best_lap(_level_idx))
 	_hud.set_speed_max(_lv["max_speed"] * (Game.speed_factor() if _casual else 1.0))
-	_hud.set_wall_touches(0, 0 if Net.is_multiplayer or _casual else MAX_WALL_TOUCHES)
+	_hud.set_wall_touches(0, 0 if Net.is_multiplayer or _casual else Game.MAX_WALL_TOUCHES)
 	_hud.show_countdown("3")
-	if not Net.is_multiplayer and Game.is_newcomer():
-		_hud.show_moves_hint(_countdown_t + MOVES_HINT_AFTER_GO)
 
 	_sfx_checkpoint = _make_sfx("res://audio/checkpoint.wav")
 	_sfx_finish = _make_sfx("res://audio/finish.wav")
@@ -154,6 +146,7 @@ func _spawn_car(pid: int, pos: Vector2, rot: float) -> void:
 		_hud.set_car(pos, rot)
 		car.wall_touched.connect(_on_wall_touched)
 		car.set_physics_process(false)   # frozen until the countdown hits GO
+		_set_engine("idling", true)      # it idles and revs on the lights
 
 
 ## What the synchronizer replicates from the authority to everyone else.
@@ -233,6 +226,9 @@ func _process(delta: float) -> void:
 					_last_count = cn
 					if _sfx_beep.stream != null:
 						_sfx_beep.play()
+					var engine := _engine()
+					if engine != null:
+						engine.call("blip")
 				_hud.show_countdown(str(cn))
 			else:
 				_begin_race()
@@ -256,6 +252,7 @@ func _begin_race() -> void:
 	_state = State.RACING
 	if _car != null:
 		_car.set_physics_process(true)
+	_set_engine("idling", false)
 	_elapsed = 0.0
 	_lap_start = 0.0
 	_go_hide_t = 0.6
@@ -318,8 +315,6 @@ func _complete_lap() -> void:
 	if _best_lap_run <= 0.0 or lap_time < _best_lap_run:
 		_best_lap_run = lap_time
 		_best_splits = _cur_splits.duplicate()  # this lap becomes the delta reference
-		_hud.set_best_lap(_best_lap_run)
-		_hud.flash_best_lap()
 	_lap_start = _elapsed
 	_lap += 1
 	_cur_splits = {}  # reset splits for the next lap
@@ -337,11 +332,11 @@ func _on_wall_touched() -> void:
 	if _state != State.RACING or Net.is_multiplayer or _casual:
 		return
 	_wall_touches += 1
-	_hud.set_wall_touches(_wall_touches, MAX_WALL_TOUCHES)
-	if _wall_touches >= MAX_WALL_TOUCHES:
+	_hud.set_wall_touches(_wall_touches, Game.MAX_WALL_TOUCHES)
+	if _wall_touches >= Game.MAX_WALL_TOUCHES:
 		_game_over()
 		return
-	_hud.show_wall_warning(_wall_touches, MAX_WALL_TOUCHES)
+	_hud.show_wall_warning(_wall_touches, Game.MAX_WALL_TOUCHES)
 	if _sfx_warn.stream != null:
 		_sfx_warn.pitch_scale = 0.75
 		_sfx_warn.play()
@@ -414,14 +409,13 @@ func _set_active(idx: int) -> void:
 	_hud.set_next_gate(idx)
 
 
+## Esc / P pause the race. The overlays' own keys (Resume, Restart, Next, the
+## stuck car's RESTART, ...) are the HUD buttons', read first by UiFeel.
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_ESCAPE or event.physical_keycode == KEY_P:
 			if _state == State.RACING or _paused:
 				_toggle_pause()
-		elif event.physical_keycode == KEY_R and _state == State.RACING and not _paused \
-				and _stuck_t >= STUCK_TIME:
-			_on_ui_action("retry")   # the RESTART button's key
 
 
 ## Leaving mid-race pauses it (see the header).
@@ -436,8 +430,20 @@ func _toggle_pause() -> void:
 	_paused = not _paused
 	if _car != null:
 		_car.set_physics_process(not _paused)
+	_set_engine("muted", _paused)
 	_touch.set_enabled(not _paused)
 	_hud.show_pause(_paused)
+
+
+## The local car's engine sound (engine_audio.gd), or null.
+func _engine() -> Node:
+	return _car.get_node_or_null("Engine") if _car != null else null
+
+
+func _set_engine(property: String, value: bool) -> void:
+	var engine := _engine()
+	if engine != null:
+		engine.set(property, value)
 
 
 func _on_ui_action(action: String) -> void:

@@ -2,6 +2,182 @@
 
 Running history of major changes. Newest on top. See `CLAUDE.md` for when to add an entry.
 
+## 2026-11-30
+
+- **The hackathon gaps: believable times, a daily podium, the week on the post, medals in a
+  record.** *Why:* the user asked what was still missing for the hackathon and what games like
+  this usually have, then "do everything except ghost car". Reddit-y is the weakest of the four
+  judging criteria, and any time over 5 s was accepted, so one made-up request could top
+  every board.
+  - *Believable times only.* The server turns away a time under half the circuit's gold
+    (`FLOOR_OF_GOLD` in `reddit/src/server/daily.ts`; gold is the bot's lap +10%, and no
+    driver averages twice the bot's speed). `tools/daily_tracks.gd` now writes each day's medal
+    times into `daily-tracks.ts` (`[tier, speed, road, gold, silver, bronze, waypoints]`);
+    `--merge <empty dir> --onto-bank` rewrote it from the bank, `daily_tracks.json` unchanged.
+  - *A player's record.* Each player now has circuits raced, their best medal on each
+    (gold / silver / bronze, as the game awards them), days won (first when the day ended) and
+    weeks won (the WEEK championship). Counted from today: wins at the next day's post
+    (`tallyDay`, once a day), medals on each run.
+  - *Yesterday's podium.* The pinned times-thread comment on each new day's post now recalls the
+    day before's top three (u/name and time) and, on a Monday, last week's championship top
+    three (`social.ts` `threadText`, `daily.ts` `recapOf`).
+  - *This week on the post.* Under the stats the splash shows the post's week, Monday to
+    Sunday: a medal disc or a tick on each day raced, this post's day ringed in gold, the days
+    to come faded; a past day opens its post (`navigateToPost`), so a missed circuit is a tap
+    away (it still scores WEEK points). The record ("12 raced, 5 gold, 4 silver ... 1 win")
+    sits beside the label. It fits the 512 px post down to 320 px wide, and hides below 420 px.
+  - *Medals in what players post.* SHARE now reads "🥈 I drove fourwd Daily Circuit #14 in
+    0:41.23, #5 of 30 today. Can you beat it?" (`hud.gd` `share_text()`), and COMMENT's line
+    leads with the medal too (🏁 without one).
+  - *The BOOST key on phones.* The user: it "does not change immediately after pressing, it
+    stays the same until the boost is empty". It stayed gold through the 1 s burn. Now it
+    empties the moment a boost fires: a faded key whose bright gold drains as the boost burns,
+    then the paler refill (`touch_controls.gd` `_boost_key`).
+  - Tests: `daily.test.ts` +6 (the floor, medals, the record, wins and weeks counted once, the
+    recap, the week strip), `social.test.ts` +1 (the recap's text) and the medal line;
+    `leaderboard_test.gd` checks SHARE leads with the medal. `tools/serve-local.ts` gets
+    pretend posts for the week, a few of local_driver's times and `FWS_CLOCK_DAYS` (moves its
+    clock on, so the strip has past days).
+- **Smooth on every screen, lighter on phones.** *Why:* the user: "some users are still
+  reporting frame rate drop in desktop and mobile". Measured the Reddit page in Edge: on this
+  laptop a race was ~4.6 ms of work a frame, but with the CPU slowed 4x (a mid-range phone) the
+  frames ran 16 ms at the median and 33 ms at the 90th percentile, and two things were wrong
+  beyond raw speed:
+  - *Judder on fast screens.* Physics runs 60 times a second and the camera turns with the
+    car, so on a 90 / 120 / 144 Hz screen (most new phones, gaming monitors) the whole view
+    moved in uneven steps (at 144 Hz, 84 of every 144 frames did not move at all), which reads
+    as dropped frames. Physics interpolation is now on (`project.godot`, jitter fix 0) for the
+    car and its camera only (`Car.tscn`): the engine draws them between steps. The menus, the
+    HUD and the car's own animated parts move in `_process` and stay unsmoothed (the root is
+    switched off in `game_data.gd`; `car.gd` `_unsmoothed()`). The physics is unchanged, so
+    times and the leaderboard are too. New `tests/smooth_test.gd` drives the race at 144 fps
+    and checks the view moves every frame by an even amount.
+  - *120 Hz phones.* The engine drew on every refresh, so a 120 Hz phone was asked for a frame
+    every 8.3 ms. On phones and tablets the page now runs the engine at most once per 9 ms
+    (`reddit/src/client/frame-cap.ts`, tested): 120 Hz gives an even 60, 144 gives 72, and 60 /
+    90 Hz screens are untouched. Desktops keep every refresh.
+  - *The audio mixer on the main thread.* In a web build without threads Godot's mixer answers
+    the audio worklet after every 128 samples (~375 times a second), ~9% of a throttled main
+    thread, though every sound here is a Web Audio sample the mixer skips (it only ever mixed
+    silence). `export-godot.mjs` patches the worklet to ask in batches of half its buffer (it
+    stops the export if Godot's worklet changes). The engine's four loops now play only while
+    heard (at most two) and set their volume / pitch only when they move, since every playing
+    sound also posts its position to the page. Audio went from ~11% to ~4% of the main thread.
+  - *Draw calls.* The start lights (23 draw calls) and the speedometer's value arc (5) are one
+    `VectorMesh` each (new `stroke_colors()`, a line whose colour runs along it), the tip and
+    its glint are textured rects, and a boost pad is 4 draw calls instead of 13 (plate, chevrons
+    lit by a small shader, outlines, glow; nothing runs per frame in script). A portrait race at
+    the start went from 130 draw calls to 73.
+  - *A freeze at GO.* The readouts and GO! waited at alpha 0, which the renderer skips, so their
+    shaders and text were first prepared on the GO frame: ~45 ms natively, several times that
+    on a phone. They now wait at an unseen alpha (`hud.gd` `UNSEEN`), drawn but invisible.
+  Result at 4x throttle: ~69-76 fps instead of ~57, the 90th-percentile frame 15-16 ms instead
+  of 33, ~7.7 ms of engine work a frame instead of 10.
+- **Fewer draw calls on phones.** *Why:* the user: "the frame is dropping on phone". Measured a
+  portrait touch race under ANGLE (the browser's WebGL path): 234 draw calls a frame, ~78 of
+  them the car's body (each polygon one, each antialiased outline more), ~40 the mini map's
+  gate dots, ~20 the speedometer's dial and ~25 the thumb pads. New `ui/vector_mesh.gd`
+  (`VectorMesh`) builds many flat shapes into one vertex-coloured mesh with feathered edges:
+  the car's body and suspension arms, the speedometer's dial, the mini map's road and car arrow
+  and the whole of both pads are now one draw call each, and the gate dots are batched discs.
+  Same look; 234 -> 95 draw calls.
+- **A real-sounding engine.** *Why:* the user: "add a real car noise for acceleration and
+  revving" (it was three detuned sawtooth waves pitched with speed, a synth buzz).
+  `tools/generate_sfx.py` now models a racing V8: each cylinder's firing a short pulse with a
+  real crankshaft's slightly uneven timing (the burble), rung through exhaust resonances and a
+  pipe echo, with combustion roar, gear whine and soft saturation, made at four steady rpms
+  (`audio/engine_0..3.wav`, seamless loops; `engine.wav` is gone). `engine_audio.gd` plays all
+  four and crossfades the two either side of the engine's rpm, each pitched to it, so none is
+  stretched far (one clip over the whole range sounds like a chipmunk). It is louder pulling
+  away or boosting and backs off when a bend scrubs speed; through the countdown it idles and
+  revs on each start light (`game.gd` sets `idling` and calls `blip()`), and pausing mutes it.
+- **Silent in the background on phones.** *Why:* the user: "the game still makes noise after i
+  close the reddit app (press home on phone)". The engine's frames stop in a hidden page but
+  its web audio played on. `reddit/src/client/background-audio.ts` wraps the page's
+  `AudioContext` before the engine starts, suspends the engine's when the page is hidden (or
+  `pagehide`) and resumes it on return, and sends the window a blur so a race in progress
+  pauses (tested in `background-audio.test.ts`).
+- **The leaderboard's arrows work.** *Why:* the user: "These buttons to shift to different days
+  are not working, polish the UI". On desktop the < > beside WEEK / TODAY were key-cap pictures
+  (Left / Right), not buttons. They are real buttons now (they step to the board before /
+  after, and take Left / Right), and the boards are tabs: the shown one gold, the other cream
+  (it used to be the pressed, darker one). A phone shows the same row (the < Board > stepper
+  stays for the seven level boards off Reddit). `UiFeel.bind_key()` takes `show_cap = false`
+  for a button that shows its own key.
+- **Bigger thumb pads: three touching keys, no ring.** *Why:* the user: "make the buttons on
+  mobile bigger, remove the circle and make them so big that they touch each other, two buttons
+  left right and one on top of them". Each pad (`touch_controls.gd`) is now a 184 x 152 block:
+  steer left and steer right side by side (90 x 86 each, twice the old 46 px arms) and BOOST
+  across the top of both, 4 px apart so their INK rims meet; no ring and no dead hub. A finger
+  presses the key under it (`pressed_at()`, `key_rect()`); off the pad it counts as the nearest
+  key, the seam under BOOST presses BOOST and the key below (like the old diagonals), the seam
+  between the steering keys neither. Idle steering keys are washed with the pad's colour and the
+  FRONT / REAR chip takes it, since the coloured ring is gone. `HudStyle.pad_icon()` (How to
+  Play) and the Reddit loader's `padIcon` (`game.ts`, `game.css`) draw the same three keys;
+  `touch_test.gd` aims at the keys.
+- **Faster start on Reddit.** *Why:* the user: "the loading time has increased by a lot". Three
+  causes, three fixes. (1) The browser kept the engine and the game in one cache named by a hash
+  of both, so every upload made every returning player download the 10 MB engine again; now
+  `index.wasm.gz` is cached under the engine's own hash (`ENGINE_VERSION`) and `index.pck` under
+  the game's (`GAME_VERSION`), so an update costs ~1 MB (`engine-files.ts`, `export-godot.mjs`).
+  (2) The level screen and How to Play `preload`ed `game.gd` only for the wall-hit limit, which
+  pulled the whole race and its car into Today's Circuit (~0.4 s natively, more in a browser);
+  the limit is now `Game.MAX_WALL_TOUCHES`. (3) Easing a twisty circuit's bends
+  (`TrackBuilder._relax`) took ~300 ms natively for Today's Circuit's picture; it now
+  re-measures only where points moved (checked identical on all 7 levels, the multiplayer
+  track and 735 daily circuits; 237 s -> 35 s for all of them, ~7x faster), and `centerline()` keeps its last results, so the race reuses it.
+- **The splash's circuit picture matches the road.** *Why:* the user: "the map preview is
+  janky". `circuit-shape.ts` drew the raw spline through the waypoints and skipped the game's
+  bend easing, so the hard days' hairpin tongues came out as sharp spikes that are not on the
+  real road. It now makes the game's own centre line (same spline, spacing and easing; within
+  0.01 px of the game's on most days), cached per day on the server; a test checks the hard
+  days have no bend tighter than half the road.
+- **Harder Mondays.** *Why:* the user: "the monday maps, today's is very easy" (they were wide,
+  wavy ovals). Tier 1 in `tools/daily_tracks.gd` now has a broad sweep and one shallow hairpin
+  tongue on 10 points (it keeps the widest road and the slowest car, so it is still the week's
+  easiest), and all 105 Monday circuits were made again with the new `--tier 1` and merged into
+  the bank with `--merge --onto-bank` (the other days are untouched). `BOARD_TAG` is now
+  `daily2`, so times from the old Monday circuits don't mix in (this resets the test boards).
+
+## 2026-11-29
+
+- **A keyboard key for every button.** *Why:* the user asked for "keyboard shortcuts on desktop
+  to interact with menu restart, continue and everything else". `UiFeel.bind_key()` gives a
+  button its keys (read in `_shortcut_input`, so before the race's Esc / P pause) and sticks a
+  small key cap on its top-right corner, which takes no room and hides on touch; a key press
+  dips and clicks the button like a mouse would. Enter = the gold button (Play, DRIVE, Next or
+  Leaderboard, NEXT), Esc = back / close / resume, R = retry / restart / refresh, M = menu,
+  letters for the rest (C, L, H, S, Q, E / M / H), 1-7 the level cards, Left / Right the
+  leaderboard's boards and How to Play's cards. Open dialogs (`UiFeel.MODAL_GROUP`: Pause,
+  Results, Settings) shadow the keys behind them. The stuck car's R moved from `game.gd` onto
+  its RESTART button; R mid-race still does nothing else (it sits next to D). Reddit's SHARE /
+  COMMENT / JOIN / LOG IN / flair take no key: they act as the player, so only a click counts.
+  New `tests/keys_test.gd` walks every screen with real key presses. Also: Esc on How to Play
+  no longer errors when the screen leaves the tree at once (headless), and UiFeel no longer
+  logs a `get_meta` error on each button release.
+- **How to Play: step-through cards, compulsory before the first race.** *Why:* the user asked
+  for "a clickable panel where it is compulsory before starting the race for the first time so
+  it shows what each button does", plus a tip "to use both front and back to take a tighter
+  turn" and that "turning will reduce speed"; they picked step-through cards. `instructions.gd`
+  is rewritten: seven cards (FRONT, REAR, SPIN TURN, SIDEWAYS, BOOST, TIPS, RULES), NEXT or a
+  tap on the card for the next one, BACK, progress dots, Right / Enter / Left / Esc on a
+  keyboard. Each control card has a little car doing the move on a night road (posed from a
+  clock every frame, only node transforms change), the pads or keys and two or three words;
+  TIPS shows a car slowing round a hairpin with front + rear turned opposite ways. On every
+  device `Game.start_level()` now sends a player who has not seen it there first
+  (`race_after_instructions`), and the last card's LET'S DRIVE starts that race; the desktop
+  first-launch redirect in `main_menu.gd` is gone. rules_test checks the gate.
+- **A bare start, and a smaller HUD on phones.** *Why:* the user: "the screen is very crowded
+  during the start, only keep the map timer and start signal, remove best lap and
+  instructions", and "reduce the size of components on mobile like timer and map and
+  speedometer". Through the countdown only the timer bar, mini map and start lights show; the
+  wall hits, speedometer and boost meter fade in on GO (`hud.gd` `_readouts`). The BEST / BEST
+  LAP panel is gone from the race (the user chose that over hiding it only at the start: a
+  one-lap race made both the same number; the split delta and the results card remain), and so
+  is the newcomer's SPIN TURN / SIDEWAYS hint (`Game.is_newcomer()` removed). On touch the
+  readouts are drawn at 0.65 (was 0.8) with no text under 9 px; the pause, mute and RESTART
+  buttons and the wall-hit banner keep 0.75. touch_test checks the bare countdown and the
+  readouts coming in on GO.
 ## 2026-11-27
 
 - **Casual: EASY / MEDIUM / HARD car speed.** *Why:* the user wanted more challenge through car

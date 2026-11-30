@@ -44,7 +44,7 @@ entry. When in doubt, add one — short is fine.
   screen. **Keep that corner free** on every screen (`MuteButton.RESERVED_*`, times its
   `size_scale`, which the race HUD shrinks on touch); `UiFeel`
   (`scripts/ui_feel.gd`) — every button presses in and clicks, a new screen's buttons fade in,
-  the interface sounds (`sound()`), phone buzz (`buzz()`); `Transition`
+  the interface sounds (`sound()`), phone buzz (`buzz()`), buttons' keyboard keys (`bind_key()`); `Transition`
   (`scripts/transition.gd`) — the striped curtain between screens: **change scenes through
   `Game.goto_*` / `Transition.change_scene()`**, never `change_scene_to_file` in game code (pass
   `animate = false` for a redirect on the way in). It switches at once when headless.
@@ -54,16 +54,20 @@ entry. When in doubt, add one — short is fine.
   styles, the tilted `tag()`, line icons via `icon()` (SVG path data), glow/vignette textures,
   label styles incl. `style_sticker()`, the menus' striped `add_backdrop()` (its stripes drift,
   timed by the clock so they run on across screens; the Reddit pages' CSS matches), `add_chequer()`,
-  and `feather()` edge smoothing), and
+  and `feather()` edge smoothing), `vector_mesh.gd` (`VectorMesh`: many flat shapes as one
+  mesh, one draw call; see "Mind the draw calls"), and
   `fonts/` (Chakra Petch = default display face; Barlow = body, via the `LabelBody` variation).
   The reference kit lives in `Four Wheel Steer — Design System/` (marked `.gdignore` so Godot
   skips it; `res://ui/` holds the installed, compiled copies).
-- `scenes/` — `MainMenu`, `Instructions` (first-launch how-to-play), `LevelSelect`, `Leaderboard`
+- `scenes/` — `MainMenu`, `Instructions` (How to Play, forced before the first race), `LevelSelect`, `Leaderboard`
   (online ranked times), `Lobby` (the hidden multiplayer host/join), `Main` (the race: deep-cobalt field
   + a generated green `Track` + gates + `Obstacles` + Car + HUD + touch), `Car`, `Checkpoint`,
   `Cone`/`Ramp` (obstacles), `HUD`, `TouchControls`. The car's look is drawn by `car_look.gd`
   (Car.tscn holds only the body, collision box and camera).
-  **Main scene = `MainMenu.tscn`** (redirects to `Instructions` on first run).
+  **Main scene = `MainMenu.tscn`**. How to Play is **compulsory before the first race**
+  (2026-11-29, the user; every device, Reddit too): `Game.start_level()` sends a player who has
+  not seen it (`has_seen_instructions()`) there first, with `race_after_instructions` set, and
+  its last card's LET'S DRIVE carries on to the race.
 - `scripts/` — `car.gd` (physics; emits `wall_touched` once per new wall contact;
   `hit_boost_pad()`, the unused `hit_cone()` + `jump()`), `car_look.gd` (draws the car),
   `car_fx.gd` (sparks, crash burst, smoke, trails, speed lines and their sounds),
@@ -78,7 +82,8 @@ entry. When in doubt, add one — short is fine.
   drawn for menus, used by Reddit's Today's Circuit screen),
   `speedometer.gd` (radial speed gauge `_draw()`), `checkpoint.gd`, `main_menu.gd`, `instructions.gd`,
   `level_select.gd` (on Reddit: Today's Circuit, the one daily level; elsewhere the level grid),
-  `engine_audio.gd`, `touch_controls.gd` (multi-touch twin thumb pads; a real mouse works too),
+  `engine_audio.gd` (four engine loops crossfaded by rpm; idles and revs through the countdown),
+  `touch_controls.gd` (multi-touch twin thumb pads; a real mouse works too),
   `layout.gd` (`Layout` autoload).
 - `tests/` — `.gdignore`d (never exported). `touch_test.gd` feeds real multi-touch events into the
   race scene headlessly: `godot --headless --fixed-fps 60 --path . -s tests/touch_test.gd`. Run it
@@ -93,7 +98,13 @@ entry. When in doubt, add one — short is fine.
   after letting go, no speed gained in a turn, the pivot still turns it, the car drives itself
   and a boost is one burst a press):
   `godot --headless --fixed-fps 60 --path . -s tests/handling_test.gd`. Run it after touching
-  the steering, tyre or traction code in `car.gd`. `leaderboard_test.gd` checks the Reddit path
+  the steering, tyre or traction code in `car.gd`. `keys_test.gd` presses real keys through every
+  screen and the race's overlays: `godot --headless --fixed-fps 60 --path . -s tests/keys_test.gd`.
+  Run it after touching `ui_feel.gd` or any screen's buttons. `smooth_test.gd` drives the race
+  at 144 frames to 60 physics steps a second and checks the drawn view moves every frame by an
+  even amount, and that only the car and its camera are smoothed:
+  `godot --headless --fixed-fps 144 --path . -s tests/smooth_test.gd` (the fps is the point).
+  Run it after touching the car's children, its camera or the physics settings. `leaderboard_test.gd` checks the Reddit path
   against a stand-in server (boards, the results card and its next steps):
   `godot --headless --fixed-fps 60 --path . -s tests/leaderboard_test.gd` (keep the fixed fps:
   the rank roll is timed). Run it after touching `reddit.gd`, `leaderboard.gd` or the results
@@ -101,7 +112,9 @@ entry. When in doubt, add one — short is fine.
   `docs/screenshots/`; it needs a real window, so launch it only through `run_offscreen.ps1`
   (its own invisible desktop). Never start a capture window on the user's desktop, hidden or
   not: it takes keyboard focus and swallows their typing.
-- `audio/` — SFX generated by `tools/generate_sfx.py`. `tools/preview_track.py` renders the track
+- `audio/` — SFX generated by `tools/generate_sfx.py` (the engine: a modelled V8 at four rpms,
+  `engine_0..3.wav`, since 2026-11-30, the user: "a real car noise"; keep `ENGINE_RPMS` and
+  `engine_audio.gd` `LAYER_RPMS` in step). `tools/preview_track.py` renders the track
   shape to a PNG (no editor needed). `tools/` is `.gdignore`d.
 - **Daily circuits** (2026-11-27, the user: a new track every day, "seven different difficulty
   levels ... in increasing order, no repeats"): `tools/daily_tracks.gd` generates them ahead of
@@ -109,7 +122,9 @@ entry. When in doubt, add one — short is fine.
   `data/*.json`) and `reddit/src/server/daily-tracks.ts` (the server's); never edit either by
   hand. 735 days from Daily Circuit #1 (to Nov 2028). Day n's tier is its weekday (Monday 1 ...
   Sunday 7): the hand-made level of that weekday's road width / top speed / drive, plus a lap
-  length band and features (`TIERS`: sweeps, hairpin tongues, esses). A candidate is kept only
+  length band and features (`TIERS`: sweeps, hairpin tongues, esses; Monday got a shallow
+  tongue on 2026-11-30, the user: "today's is very easy", and every Monday was made again with
+  `--tier 1` + `--merge --onto-bank`). A candidate is kept only
   if it passes track_test's geometry checks (with `ROAD_GAP` px of grass between road parts) and
   a bot laps it with no wall hit; the bot's lap sets its medals (+10/+40/+80%). Seeds are fixed
   per day, so reruns give the same circuits. README "The daily circuits" has the commands (run
@@ -127,7 +142,18 @@ entry. When in doubt, add one — short is fine.
   (2026-11-22); the export script stops it after a grace period, so run any manual import/export
   under a `timeout`.
   The engine ships as `index.wasm.gz`, unzipped and cached in the browser by
-  `src/client/engine-files.ts`; keep the plain `index.wasm` too (the fallback).
+  `src/client/engine-files.ts`; keep the plain `index.wasm` too (the fallback). The page also
+  silences the engine's audio while hidden (`src/client/background-audio.ts`; 2026-11-30, the
+  user: it played on after the phone's home button), and on phones and tablets runs the engine
+  at most once per 9 ms (`src/client/frame-cap.ts`: a 120 Hz screen draws an even 60; 2026-11-30,
+  the user: frame drops). `export-godot.mjs` patches Godot's audio worklet to ask the
+  main-thread mixer for audio in batches (it mixes only silence: every sound is a WAV played as
+  a Web Audio sample, Godot's web default; **keep every sound a WAV sample**, or batching would
+  starve it); the export stops if the worklet's code changes. It is cached
+  under a hash of the engine alone (`ENGINE_VERSION`) and `index.pck` under a hash of the game
+  (`GAME_VERSION`), so an upload costs returning players ~1 MB, not 10 (2026-11-30, the user:
+  "the loading time has increased by a lot"). Keep the first screen light: the menus must not
+  `preload` the race (`game.gd` pulls in the car; it cost ~0.4 s natively on Today's Circuit).
 - `docs/CHANGELOG.md` — running history of changes. `docs/TODO.md` — the hackathon to-do list
   (tick items off as they land; the user's own direction for the daily maps is still to come).
   `docs/DEVPOST.md` — the draft submission text. `reddit/README.md` — player-facing first.
@@ -160,9 +186,9 @@ entry. When in doubt, add one — short is fine.
   user had them removed on 2026-11-23 ("remove the car flipping board"); don't bring them back
   without asking. No numbers on the gates either (removed 2026-11-23, the user asked).
 - **Five strikes** (the user's rule; three until 2026-11-21, raised because the game was too
-  hard): each new wall touch in a race is counted; touches 1-4 warn, touch 5 (`game.gd`
-  `MAX_WALL_TOUCHES`) is GAME OVER with nothing saved. How to Play and the level screen read the
-  number from that constant. `car.gd` merges a scrape or bounce into one touch. Single-player
+  hard): each new wall touch in a race is counted; touches 1-4 warn, touch 5
+  (`Game.MAX_WALL_TOUCHES`, in `game_data.gd` so the menus need not load the race) is GAME OVER
+  with nothing saved. How to Play and the level screen read the number from that constant. `car.gd` merges a scrape or bounce into one touch. Single-player
   only.
 - **Reddit = a new circuit every day** (the user asked): inside a Reddit post the level screen
   shows only today's generated circuit (`Game.daily_index()`, from `Reddit.day` /
@@ -171,14 +197,24 @@ entry. When in doubt, add one — short is fine.
   hand-made maps, Next works). The ranked level progression is for desktop/Android. The day's
   circuit is `levelOfDay` in `reddit/src/server/daily.ts` (1000 + day; past the bank, the
   hand-made level of the UTC weekday; day 1 was a Monday), and the server takes a run only on
-  the post's day's circuit. Its board keys carry a tag (`BOARD_TAG` in `daily.ts`: `daily:`
-  since 2026-11-27; `auto:`, `grip:`, `wide:`, `1lap:` before) so times from older tracks or
+  the post's day's circuit. Its board keys carry a tag (`BOARD_TAG` in `daily.ts`: `daily2:`
+  since 2026-11-30; `daily:`, `auto:`, `grip:`, `wide:`, `1lap:` before) so times from older tracks or
   older car physics never mix in; change the tag whenever the circuits or the car's speed
   change for everyone.
+  **The server only takes believable times** (2026-11-30): nothing under half the day's gold
+  (`FLOOR_OF_GOLD`, `minTimeOf()` in `daily.ts`; the medal times come from `daily-tracks.ts`,
+  whose rows are `[tier, speed, road, gold, silver, bronze, waypoints]`). It also keeps each
+  player's record (circuits raced, best medal per circuit, days and weeks won; wins are counted
+  by `tallyDay` when the next day's post goes up), and the pinned times thread on each new post
+  recalls the day before's podium (and on a Monday last week's champions) as u/name.
+  The post's splash shows the week (Monday to Sunday, a past day opens its post) and that
+  record.
   The game opens straight on Today's Circuit there (`main_menu.gd`, once per load via
-  `Reddit.start_handled`); How to Play is behind its button, never forced. The post's splash
-  draws today's circuit from `/api/init`'s `today` outline (`reddit/src/server/circuit-shape.ts`,
-  the same spline as the game, from the day's waypoints), or a hand-made level's from
+  `Reddit.start_handled`); How to Play is behind its button, and in front of a player's first
+  race only. The post's splash
+  draws today's circuit from `/api/init`'s `today` outline (`reddit/src/server/circuit-shape.ts`:
+  the game's own centre line, spline and eased bends, from the day's waypoints; without the
+  easing the hard days drew spikes, the user: "janky"), or a hand-made level's from
   `reddit/src/client/tracks.ts`, generated from the game by `reddit/tools/track-shapes.gd` (run
   by `npm run export:godot`); never edit it by hand.
 - **Levels have permanent ids** (`LEVELS[i]["id"]`, `Game.level_id()`; a daily circuit's is 1000 +
@@ -234,33 +270,52 @@ mobile "so the leaderboard is actually fair"): no throttle, brake, drift or reve
 device. Keyboard and pads match key for arm; never give one device a control the other lacks.
 Desktop: **A/D** front wheels · **←/→** rear wheels · **W** or **↑** boost (one burst a press) ·
 **Esc/P** pause · **R** restart when stuck · **H** hide/show the race HUD's controls legend
-(saved).
+(saved). **Every button has a key** (2026-11-29, the user: keys for the menus, "restart,
+continue and everything else"): `UiFeel.bind_key(button, keys, alt_keys)` presses it like a
+click and sticks a small key cap on its top-right corner (hidden on touch). Conventions: Enter =
+the gold primary (Play, DRIVE, Next, Leaderboard, NEXT card), Esc = back / close / resume, R =
+retry / restart / refresh, M = menu, a letter for the rest (C Casual, L Leaderboard, H How to
+Play, S Settings, Q Quit, E / M / H speeds), 1-7 levels, Left / Right boards (the
+leaderboard's real < > buttons, `bind_key(..., show_cap = false)`) and cards. A
+dialog (`UiFeel.MODAL_GROUP`: Pause, Results, Settings) shadows the keys behind it. R mid-race
+works only on the pause menu or a stuck car (R sits next to D). Reddit's acting-as-the-player
+buttons (SHARE, COMMENT, JOIN, LOG IN, flair) take no key, only a click. Give any new button a
+key, and run `tests/keys_test.gd` after touching one.
 Wide keyboard HUD: mini map bottom-left, legend bottom-right; touch layouts keep the mini map
 up top (the bottom corners are the pads') and show **no legend in a race** (the user: it
 covered the road). The Reddit loading screen draws the same legend in HTML
 (`reddit/src/client/game.ts`, pads as SVG in `padIcon`); keep it in step with
 `KEYBOARD_LEGEND` / `TOUCH_LEGEND`. The in-race keyboard strip and the How to Play legend both
 come from `HudStyle.controls_legend()`; change the controls there too. On touch, every pad icon
-is `HudStyle.pad_icon()`, a small copy of the real pad (red FRONT / gold REAR ring round four
-D-pad arms, the one to press lit); keep it looking like `touch_controls.gd`'s pads.
+is `HudStyle.pad_icon()`, a small copy of the real pad (its three keys, the idle steering keys
+washed red for FRONT / gold for REAR, the one to press lit); keep it looking like
+`touch_controls.gd`'s pads.
 Touch (phones, incl. the Reddit web view): two thumb pads — **left** = front wheels, **right**
-= rear wheels (press the left/right arms) · the **BOOST** arm on top of either pad = boost · **II**
+= rear wheels (press the left/right keys) · the **BOOST** key on top of either pad = boost · **II**
 button = pause · the RESTART button when stuck. This scheme is the user's own design; don't
 change it without asking. The pads are **fixed buttons, not joysticks** (2026-11-25, the user:
 they must "stay at a place" and be pressed): they sit still in the bottom corners and a finger
 presses the arm it is on, read from the pad's centre (`pressed_at()`), never from where it
-landed; between BOOST and a side arm presses both. Don't make them follow the thumb again.
-The pads are big (`PAD_RADIUS` 86, arms 46 px) and lifted `BOTTOM_MARGIN` off the bottom edge
+landed; on the seam under BOOST it presses both. Don't make them follow the thumb again.
+Each pad is **three big keys that touch, no ring** (2026-11-30, the user: "remove the circle
+and make them so big that they touch each other, two buttons left right and one on top of
+them"): steer left / right side by side (`KEY_W` x `KEY_H`, 90 x 86) and BOOST across the top
+of both (`BOOST_H` 62), `GAP` 4 px apart, a 184 x 152 block. Don't bring the ring back without
+asking. The pads are lifted `BOTTOM_MARGIN` off the bottom edge
 (the user, 2026-11-25: bigger, "a bit higher up so it is easier to press"); a press reaches
 the car on the next physics step (published at once, merged again in `InputState`'s
 `_physics_process`), keep it that way (the user felt the old two-frame lag).
 **Boost** is one burst a press (`boost_time`), then the meter refills (`boost_recharge`);
-holding never fires another (the user: "one boost for one stretch").
+holding never fires another (the user: "one boost for one stretch"). The touch BOOST key is
+gold only while a boost is ready: it empties the moment one fires and its gold drains with the
+burn (2026-11-30, the user: a press looked ignored while it stayed gold).
 **Stuck**: with no reverse, `game.gd` brings up RESTART after `STUCK_TIME` s under
 `STUCK_SPEED`. **Leaving mid-race** (another app or tab, a click outside) pauses the race
-(`Game.auto_pause`; the screenshot script turns it off). A **newcomer** (fewer than two levels
-finished, `Game.is_newcomer()`) sees SPIN TURN / SIDEWAYS under the car through the countdown
-(`hud.gd` `show_moves_hint`), the guide's "contextual hints" in place of a forced How to Play.
+(`Game.auto_pause`; the screenshot script turns it off). **The start is bare** (2026-11-29,
+the user: "very crowded during the start, only keep the map timer and start signal"): through
+the countdown only the timer bar, mini map and start lights show; `hud.gd` `_readouts` (wall
+hits, speedometer, boost meter) fade in on GO. No best-time panel in a race and no moves hint
+under the car (both removed that day); don't add readouts to the start.
 
 ## Conventions
 
@@ -294,7 +349,10 @@ finished, `Game.is_newcomer()`) sees SPIN TURN / SIDEWAYS under the car through 
   (centripetal Catmull-Rom), resamples to 10 px, and relaxes any bend tighter than half the road
   width + `BEND_MARGIN`, so an edge can never fold over itself. Anything placed on the track
   (gates, obstacles, the start slot, the mini map) must use that centre line, not the raw
-  waypoints. `tools/preview_track.py` mirrors the math; keep the two in step.
+  waypoints. `tools/preview_track.py` and `reddit/src/server/circuit-shape.ts` (the splash)
+  mirror the math; keep them in step. The easing (`_relax`) re-measures only where points moved
+  (same line, ~7x faster than every point every pass), and `centerline()` keeps the last few
+  results (`_lines`): the circuit picture, the race and its mini map share one.
 - **Every screen must work in both layouts.** Menu screens build their UI in `_build()` and
   rebuild on `Layout.changed` (`Layout.clear(self)` then `_build()`); the HUD creates nodes once
   and re-places them in `_layout()`. Branch on `Layout.portrait` for sizes and on `Layout.touch`
@@ -316,15 +374,19 @@ finished, `Game.is_newcomer()`) sees SPIN TURN / SIDEWAYS under the car through 
   `ButtonGhost` = cream, `ButtonDanger` = red. Dialogs use the scrim + centered `PanelContainer`
   (`PanelModal`) pattern; gold or medal-coloured words on cream use `HudStyle.style_sticker()`.
 - **Instructions are bold and visual** (the user asked twice): How to Play is pictures + key caps
-  / pad icons + one or two words each, no sentences. Controls are shown as key caps / pad icons
+  / pad icons + one or two words each, no sentences. It is step-through cards (2026-11-29, the
+  user picked it): one control a card with a moving car demo (posed from a clock, nodes moved,
+  nothing redrawn), then TIPS (front + rear = tighter turn; turning slows you) and RULES. Controls are shown as key caps / pad icons
   (`HudStyle.cap()`, `pad_icon()`, `controls_legend()`), not as a sentence. Body copy (`LabelBody`) uses the emboldened Barlow
   from the theme; don't set thin body text on the dark background.
 - **In-race HUD = raised cream panels.** Readouts go on `HudStyle.panel()` panels with
   `HudStyle.style_panel_label` (no outline); text straight over the track uses
   `style_floating_label` (white, INK halo). Menu screens start their `_build()` with
   `HudStyle.add_backdrop(self)`; their titles use `style_title()` (white on a hard INK shadow).
-  On touch the race HUD is drawn at `hud.gd` `TOUCH_SCALE` (0.8; the user wanted more of the
-  track in view beside the big pads): place readouts in `_layout_*()` with `_box()` / `_span()` /
+  On touch the race HUD is drawn at `hud.gd` `TOUCH_SCALE` (0.65 since 2026-11-29, 0.8 before;
+  the user wanted more of the track in view beside the big pads, then the timer, map and
+  speedometer smaller still), no text under `MIN_FONT`; buttons, the mute button and banners use
+  `TOUCH_BUTTON_SCALE` (0.75). Place readouts in `_layout_*()` with `_box()` / `_span()` /
   `_font()`, which apply it, never by setting offsets or font sizes directly.
 - **Polish stays minimal** (the user, 2026-11-23: "dont go overboard ... keep it minimal in
   taste and smooth and high resolution"): short eased tweens (0.2-0.45 s, back-out for things
@@ -338,9 +400,23 @@ finished, `Game.is_newcomer()`) sees SPIN TURN / SIDEWAYS under the car through 
   every polygon, `draw_circle` and antialiased line is a draw call of its own, and a big
   custom-drawn node submits all its commands every frame, on screen or not. So many small
   static shapes (scenery) are drawn as `HudStyle.draw_disc()` / `draw_disc_line()` discs and
-  rects, not circles and lines, and per-frame drawing redraws only on change. A portrait race
-  is ~275 draw calls (it was ~1,640 before 2026-11-25, the user: low frame rate on mobile);
-  check `Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME` after adding anything to the race.
+  rects, not circles and lines, and a figure made of many shapes (the car's body, the
+  speedometer's dial, the pads, the mini map's road) is one `VectorMesh` (`ui/vector_mesh.gd`:
+  fills, strokes, raised keys, feathered edges, one draw call), and per-frame drawing redraws
+  only on change. A portrait race is ~75-95 draw calls (~1,640 before 2026-11-25 and ~234
+  before 2026-11-30, the user both times: low frame rate on mobile); check
+  `Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME` after adding anything to the race. Anything
+  that waits to appear (the readouts and GO! before GO) waits at `hud.gd` `UNSEEN` alpha, not 0:
+  the renderer skips what is fully clear, so a first appearance would compile its shaders and
+  rasterise its text on that frame (a freeze at GO until 2026-11-30).
+- **Only the car is drawn between physics steps** (2026-11-30, the user: frame drops). Physics
+  runs at 60 Hz; on a faster screen the camera (it turns with the car) moved in uneven steps.
+  `physics/common/physics_interpolation` is on, the tree's root is switched off
+  (`game_data.gd`), and `Car.tscn` switches the car on, so the car and its Camera2D are drawn
+  between steps. Everything that moves in `_process` (menus, HUD, tweens, the car's Look, Fx
+  and shadow) must stay off (`car.gd` `_unsmoothed()` for children it adds), or it lags a step.
+  Teleporting the car mid-race needs `reset_physics_interpolation()`. `tests/smooth_test.gd`
+  guards it.
   On Reddit the page caps the device pixel ratio the engine sees at 2 (`game.ts`
   `MAX_PIXEL_RATIO`).
 - **Never redraw polygons every frame** (2026-11-26, the user: low frame rate on desktop). Each
