@@ -105,7 +105,33 @@ puzzle of when to pivot and when to crab.
 
 ### What I learned
 
-*[your words]*
+- **A browser is its own platform.** The game ran smoothly natively and struggled in a
+  browser. Through WebGL every polygon is a separate draw call, and every redrawn shape rebuilds
+  its vertex buffer. A race took 28 ms a frame in Edge until I merged shapes into single meshes
+  and stopped redrawing them. On phones, a 120 Hz screen asked for twice the frames. Godot's
+  audio mixer in a build without threads also woke the main thread 375 times a second, only to
+  mix silence.
+- **Physics rate is not screen rate.** Physics runs at 60 Hz and the camera turns with the car,
+  so on a 144 Hz monitor the world moved in uneven steps. Interpolating only the car and its
+  camera fixed it without touching the physics, so times stay comparable.
+- **Reddit's sandbox shapes the design.** Its content-security policy blocks Godot's stock
+  loader, so I wrote my own. I talk to the game through a JavaScript interface instead of
+  `eval`. The 38 MB engine ships gzipped to about 10 MB and is cached, so tomorrow's circuit
+  costs nothing to load.
+- **A daily game needs a content pipeline.** One hand-made track a day doesn't scale, so the
+  circuits are generated:
+  - a seeded loop drawn along a spline that can't fold over itself;
+  - the same geometry checks as my hand-made tracks;
+  - a bot that must lap it cleanly before it's kept.
+
+  The bot's lap sets the medals and the weekday sets the difficulty.
+- **Fair beats clever.** Steering two axles while also working throttle and brake was too much
+  for two thumbs. So the car drives itself on every device, and phone and keyboard players have
+  exactly the same controls. With a shared leaderboard, that matters more than any extra
+  control.
+- **Community features need consent.** Reddit's rules on acting as the player pushed me toward
+  small, explicit choices: you see a comment before it posts, and your flair changes only if you
+  turn it on.
 
 ### What's next
 
