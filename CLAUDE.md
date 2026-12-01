@@ -250,7 +250,8 @@ entry. When in doubt, add one — short is fine.
   A new track takes the next unused id; never renumber. A reshaped track gets a new id too (the
   seven maps are 17-23 since their roads widened on 2026-11-22; 0-16 are retired). A level is unlocked when the level before
   it has a best time (`Game.is_unlocked`); nothing else is stored. Progress (best time + best lap
-  + medal per id) saves to `user://save.json` (read from an earlier project name's folder via
+  + medal per id, and the last finished ranked run's time at each gate, `last_splits`: the race
+  pops +/- against it at every gate; casual compares against the race's best lap) saves to `user://save.json` (read from an earlier project name's folder via
   `OLD_NAMES` in `game_data.gd` when the new one has none; add the old name there on any rename). Mobile turns with the phone (`window/handheld/orientation=6`, sensor; Godot 4 wants
   the number, a string reads as 0 = landscape), desktop **maximized**.
 - **Online leaderboard** (the way to compete now): `MainMenu → Leaderboard`. Finishing a race

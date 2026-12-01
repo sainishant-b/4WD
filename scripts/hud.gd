@@ -234,7 +234,8 @@ func _ready() -> void:
 	root.add_child(_boost_bar)
 	_readouts = [_p_walls, _walls_cap, _walls_pips, _speedo, _boost_bar, _boost_cap]
 
-	# Live split delta vs your best lap (green = ahead, red = behind); fades out.
+	# Live split delta at each gate (green = ahead, red = behind); fades out. Ranked:
+	# against the last finished run on the map; casual: the best lap so far (game.gd).
 	_delta_label = _make_label(root, "", Palette.TEXT_LIGHT, true)
 	_delta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_delta_label.visible = false
@@ -722,7 +723,7 @@ func set_car(world_pos: Vector2, heading: float) -> void:
 	_minimap.set_car(world_pos, heading)
 
 
-## Pops a transient split delta vs the best lap; negative = ahead (green).
+## Pops a transient split delta against the reference (game.gd); negative = ahead (green).
 func show_delta(delta: float) -> void:
 	_delta_label.text = "%+.2f" % delta
 	_delta_label.add_theme_color_override(

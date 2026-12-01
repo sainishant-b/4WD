@@ -213,6 +213,45 @@ func _run() -> void:
 	_check("nothing more is counted after game over", _race._wall_touches == 5, "hits=%d" % _race._wall_touches)
 	_check("the save file was not touched", _save_text() == save_before)
 
+	print("Ranked gates against the last run")
+	var key := str(game.level_id(0))
+	var levels: Dictionary = game.progress["levels"]
+	var had_record: bool = levels.has(key)
+	var record_before: Dictionary = (levels.get(key, {}) as Dictionary).duplicate(true)
+	var rec: Dictionary = levels.get(key, {})
+	rec["last_splits"] = [30.5, 4.0, 9.25]   # in memory only: nothing is saved
+	levels[key] = rec
+	_check("last_splits reads gate -> time", game.last_splits(0) == {0: 30.5, 1: 4.0, 2: 9.25},
+		str(game.last_splits(0)))
+	game.casual = false
+	game.progress["seen_instructions"] = true
+	game.start_level(0)
+	await _frames(4)
+	var ranked = current_scene
+	_check("a ranked race takes the last run as its reference", ranked._best_splits == {0: 30.5, 1: 4.0, 2: 9.25},
+		str(ranked._best_splits))
+	ranked._state = 1   # RACING
+	ranked._lap_start = 0.0
+	ranked._elapsed = 3.5
+	ranked._record_split(1)
+	var dl: Label = ranked._hud._delta_label
+	_check("gate 1 half a second ahead shows -0.50 in green",
+		dl.visible and dl.text == "-0.50" and dl.get_theme_color("font_color") == Palette.SUCCESS, dl.text)
+	ranked._elapsed = 10.0
+	ranked._record_split(2)
+	_check("gate 2 behind shows +0.75 in red",
+		dl.text == "+0.75" and dl.get_theme_color("font_color") == Palette.DANGER, dl.text)
+	game.casual = true
+	game.start_level(0)
+	await _frames(4)
+	_check("a casual race starts with no reference (it compares its own laps)", current_scene._best_splits.is_empty())
+	game.casual = false
+	if had_record:
+		levels[key] = record_before
+	else:
+		levels.erase(key)
+	_check("the save file was still not touched", _save_text() == save_before)
+
 	print("How to Play before the first race")
 	var seen_before: bool = game.has_seen_instructions()
 	var finished_before: bool = bool(game.progress.get("completed_map", false))

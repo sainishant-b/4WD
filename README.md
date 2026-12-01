@@ -242,7 +242,7 @@ the window is resized across the two.
   on GO. Through the countdown the screen shows only the timer bar, the mini map and the lights;
   the rest fades in on GO. The HUD shows **Lap x/3**, a lap timer, total time, the wall hits,
   a **radial speedometer** gauge, a **boost meter**, a live
-  **+/- split delta** vs your best lap (green = ahead, red = behind), and an **arrow to the next gate** (handy since
+  **+/- split delta** at each gate (green = ahead, red = behind): ranked against your last finished run on the map, casual against the race's best lap, and an **arrow to the next gate** (handy since
   the camera rotates with the car). The camera is zoomed in, so a **mini map** (bottom left on a
   desktop, top right on a phone) shows
   the whole circuit: north stays up, your car is the red arrow, the next gate pulses gold, and the

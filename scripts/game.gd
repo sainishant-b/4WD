@@ -2,6 +2,9 @@ extends Node2D
 ## Race controller. Builds the circuit for the selected level, runs the countdown
 ## and the race (checkpoints in order, crossing the start/finish gate = a lap),
 ## awards a medal on finish, tracks best lap, and provides a manual pause.
+## Each gate pops a +/- time difference: in a ranked race against the last
+## finished run on the map (`Game.last_splits()`), in casual against the best
+## lap so far in this race.
 ##
 ## The mode comes from `Game.casual` (see game_data.gd): a ranked race is ONE
 ## lap with the wall-hit limit, and its time is recorded, medalled and sent
@@ -62,7 +65,8 @@ var _lap: int = 1
 var _lap_start: float = 0.0
 var _best_lap_run: float = 0.0
 var _cur_splits: Dictionary = {}   # gate index -> lap time at pass (current lap)
-var _best_splits: Dictionary = {}  # splits of the best lap so far this session (delta reference)
+var _best_splits: Dictionary = {}  # delta reference: ranked, the last finished run; casual, this race's best lap
+var _run_splits: Dictionary = {}   # the last completed lap's splits (ranked: the run's, saved)
 
 # --- Multiplayer spawn state ---
 var _lv: Dictionary = {}
@@ -77,6 +81,8 @@ func _ready() -> void:
 	_lv = Game.active_race()   # MP -> the wide shared track; else the chosen level
 	_laps = int(_lv.get("laps", 3))
 	_casual = Game.casual and not Net.is_multiplayer
+	if not _casual and not Net.is_multiplayer:
+		_best_splits = Game.last_splits(_level_idx)   # ranked: +/- against the last run
 
 	_built = TrackBuilder.build(_lv["track"], $Track, $Checkpoints, CheckpointScene, $Obstacles)
 	_checkpoints = _built["checkpoints"]
@@ -296,8 +302,10 @@ func _on_checkpoint_passed(index: int, body: Node) -> void:
 			_sfx_checkpoint.play()
 
 
-## Stores the current lap's time at gate `index` and, if we have a reference best
-## lap, pops the live +/- delta against its split at the same gate.
+## Stores the current lap's time at gate `index` and, if there is a reference,
+## pops the live +/- delta against its split at the same gate: in a ranked race
+## the last finished run on this map (saved; the finish gate shows the whole
+## run's difference), in a casual race the best lap so far.
 func _record_split(index: int) -> void:
 	var lap_t := _elapsed - _lap_start
 	_cur_splits[index] = lap_t
@@ -307,6 +315,7 @@ func _record_split(index: int) -> void:
 
 func _complete_lap() -> void:
 	var lap_time := _elapsed - _lap_start
+	_run_splits = _cur_splits.duplicate()
 	if _best_lap_run <= 0.0 or lap_time < _best_lap_run:
 		_best_lap_run = lap_time
 		_best_splits = _cur_splits.duplicate()  # this lap becomes the delta reference
@@ -380,7 +389,7 @@ func _finish() -> void:
 		return
 	var prev_best := Game.best_time(_level_idx)
 	var prev_medal := Game.best_medal(_level_idx)
-	var medal := Game.record_result(_level_idx, _elapsed, _best_lap_run)
+	var medal := Game.record_result(_level_idx, _elapsed, _best_lap_run, _run_splits)
 	# NEW BEST from this device's record; on Reddit the server's answer says it
 	# instead (the best counts across devices there).
 	var beat := prev_best > 0.0 and _elapsed < prev_best and not Reddit.is_available()

@@ -4,6 +4,15 @@ Running history of major changes. Newest on top. See `CLAUDE.md` for when to add
 
 ## 2026-12-01
 
+- **Ranked races show the time difference at each checkpoint against your last run.** *Why:*
+  the user: "add the checkpoint time difference in the leaderboard play too compared to our
+  last run". Only casual's 2nd and 3rd laps had it (against the race's best lap); a ranked race
+  is one lap, so it never showed. A finished ranked run now saves its time at every gate
+  (`save.json` `last_splits` per level id, `Game.record_result(..., splits)`), and the next
+  ranked race on that map pops +/- at each gate against it (`Game.last_splits()`), the finish
+  gate showing the whole run's difference. On Reddit that is the last try at today's circuit.
+  `tests/rules_test.gd` checks it.
+
 - **Phone HUD a little larger, pause and mute centred on the top bar; seamless loader stripes.**
   *Why:* the user, on a phone: the pause and volume buttons were "not aligned" and "very small
   all the ui. Increase the size by only a bit", and the loading screen's stripes had a

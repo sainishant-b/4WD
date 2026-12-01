@@ -410,11 +410,26 @@ func medal_rank(m: String) -> int:
 		_: return 0
 
 
+## Ranked: the time at each gate of the last finished run on the map in slot
+## `idx` (gate index -> s; gate 0 = the finish), or {} if none. The race
+## compares each gate against it (2026-12-01, the user: the checkpoint time
+## difference in ranked "compared to our last run").
+func last_splits(idx: int) -> Dictionary:
+	var out := {}
+	var saved: Variant = _level_record(idx).get("last_splits", [])
+	if saved is Array:
+		for gate in (saved as Array).size():
+			var t := float(saved[gate])
+			if t > 0.0:
+				out[gate] = t
+	return out
+
+
 ## Records a FINISHED run: saves best time and keeps the highest medal earned.
 ## Having a best time is what unlocks the next level (see is_unlocked), so a run
 ## that ends in game over must not come through here. Returns the medal earned
-## THIS run.
-func record_result(idx: int, total: float, lap: float) -> String:
+## THIS run. `splits` (gate index -> s) becomes `last_splits()`.
+func record_result(idx: int, total: float, lap: float, splits: Dictionary = {}) -> String:
 	var medal := medal_for(idx, total)
 	var levels: Dictionary = progress["levels"]
 	var key := str(level_id(idx))
@@ -430,6 +445,13 @@ func record_result(idx: int, total: float, lap: float) -> String:
 		rec["medal"] = medal
 	elif not rec.has("medal"):
 		rec["medal"] = medal
+	if not splits.is_empty():
+		var row := []
+		for gate in splits:
+			while row.size() <= int(gate):
+				row.append(0.0)
+			row[int(gate)] = snappedf(float(splits[gate]), 0.001)
+		rec["last_splits"] = row
 	levels[key] = rec
 	progress["completed_map"] = true
 	save_progress()
