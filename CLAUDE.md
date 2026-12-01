@@ -149,7 +149,10 @@ entry. When in doubt, add one — short is fine.
   the user: frame drops). `export-godot.mjs` patches Godot's audio worklet to ask the
   main-thread mixer for audio in batches (it mixes only silence: every sound is a WAV played as
   a Web Audio sample, Godot's web default; **keep every sound a WAV sample**, or batching would
-  starve it); the export stops if the worklet's code changes. It is cached
+  starve it); the export stops if the worklet's code changes. It also patches Godot's
+  `index.js` (`LOOP_NATIVELY`) so a looping sample loops on Web Audio's own `loop`: Godot's web
+  build restarted it from the main thread's "ended" event, a gap each time round (2026-12-01,
+  the user: the engine broke "every second"; its loops are ~1 s). The engine is cached
   under a hash of the engine alone (`ENGINE_VERSION`) and `index.pck` under a hash of the game
   (`GAME_VERSION`), so an upload costs returning players ~1 MB, not 10 (2026-11-30, the user:
   "the loading time has increased by a lot"). Keep the first screen light: the menus must not

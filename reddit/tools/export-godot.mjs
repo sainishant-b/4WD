@@ -15,7 +15,8 @@
 // fallback for browsers without DecompressionStream.
 //
 // Godot's audio worklet is patched to ask the main thread for audio in batches
-// (see ASK_IN_BATCHES below: the mixer there only ever mixes silence here).
+// (see ASK_IN_BATCHES below: the mixer there only ever mixes silence here),
+// and its index.js so a looping sound loops without a gap (LOOP_NATIVELY).
 //
 // Usage: node tools/export-godot.mjs
 //   GODOT=<path to a Godot 4 editor binary> overrides the lookup below.
@@ -144,6 +145,38 @@ if (!ASK_EVERY_QUANTUM.test(worklet)) {
   throw new Error(`${WORKLET} has changed since this script was written: re-check its batching patch.`);
 }
 writeFileSync(join(publicDir, WORKLET), worklet.replace(ASK_EVERY_QUANTUM, ASK_IN_BATCHES));
+
+// Godot's web samples (every sound here) don't use Web Audio's own looping: a
+// looping sample plays to its end, then the page's main thread hears "ended"
+// and starts a new copy from the top. Each time round that leaves a gap, as
+// long as the main thread takes to notice (2026-12-01, the user: the engine
+// "break[s] every second"; its loops are ~1 s), and the new copy plays at
+// the normal pitch until the game next changes it. Patched so a forward
+// loop sets the source's own `loop` (the whole buffer, from the top, as
+// Godot's restart did; seamless, on the audio thread) and every new source
+// takes the current pitch. Same exact-match rule as the worklet's patch.
+const ENGINE_JS = 'index.js';
+const NEW_SOURCE = 'this._source.buffer=this.getSample().getAudioBuffer();';
+const SYNC_RATE = '_syncPlaybackRate(){';
+const RESTART_AT_END = 'case"forward":case"backward":self.restart();break;';
+const LOOP_NATIVELY =
+  '/* fourwd: loops natively (reddit/tools/export-godot.mjs) */' +
+  '_loopNatively(){if(this.getSample().loopMode==="forward"){this._source.loop=true}this._syncPlaybackRate()}';
+const engineJs = readFileSync(join(publicDir, ENGINE_JS), 'utf8');
+const occurrences = (text, part) => text.split(part).length - 1;
+if (
+  occurrences(engineJs, NEW_SOURCE) !== 2 ||
+  occurrences(engineJs, SYNC_RATE) !== 1 ||
+  occurrences(engineJs, RESTART_AT_END) !== 1
+) {
+  throw new Error(`${ENGINE_JS} has changed since this script was written: re-check its sample-looping patch.`);
+}
+writeFileSync(
+  join(publicDir, ENGINE_JS),
+  engineJs
+    .replaceAll(NEW_SOURCE, `${NEW_SOURCE}this._loopNatively();`)
+    .replace(SYNC_RATE, `${LOOP_NATIVELY}${SYNC_RATE}`),
+);
 
 const html = readFileSync(join(exportDir, 'index.html'), 'utf8');
 const config = /const GODOT_CONFIG = (\{.*\});/.exec(html)?.[1];

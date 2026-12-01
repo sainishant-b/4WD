@@ -2,6 +2,21 @@
 
 Running history of major changes. Newest on top. See `CLAUDE.md` for when to add an entry.
 
+## 2026-12-01
+
+- **The engine hums on without a break on Reddit.** *Why:* the user: "the car revv is still not
+  smooth its like it break everysecond instead of a smooth noise". The loops themselves are
+  seamless (each seam is no bigger than a normal step between samples). Godot's web build
+  doesn't use Web Audio's own looping: a looping sample played to its end, then the page's main
+  thread heard "ended" and started a new copy. That left a gap each time round (the engine's
+  loops are ~1 s), longer when a frame kept the main thread busy. The new copy also played at
+  the normal pitch until the game next moved it. `reddit/tools/export-godot.mjs` now patches
+  `index.js` (`LOOP_NATIVELY`): a forward-looping sample sets its source's own `loop` (the whole
+  buffer, as Godot's restart did; seamless, on the audio thread), and every new source takes the
+  current pitch. The wall scrape loops the same way. Like the worklet's patch it must match
+  exactly, or the export stops. Desktop and Android were never affected: Godot's own mixer loops
+  them.
+
 ## 2026-11-30
 
 - **The hackathon gaps: believable times, a daily podium, the week on the post, medals in a

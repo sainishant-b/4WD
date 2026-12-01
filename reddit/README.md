@@ -89,8 +89,8 @@ app. The game is the Godot 4 project in the parent folder; its Web export is cop
    While the page is hidden (a phone's home button) its sound is suspended and a race pauses
    (`src/client/background-audio.ts`). On phones and tablets the engine draws at most once per
    9 ms, so a 120 Hz screen gets an even 60 fps (`src/client/frame-cap.ts`), and the export
-   patches Godot's audio worklet to ask the main thread for audio in batches (see
-   `tools/export-godot.mjs`).
+   patches Godot's audio worklet to ask the main thread for audio in batches, and its sample
+   looping so the engine's loops play without a gap (see `tools/export-godot.mjs`).
 3. The page exposes `window.FWS` to the game (`src/client/game.ts`): `init` holds the day's data,
    `request(method, path, body, done)` calls the server, and `login()`, `share()` and
    `comment()` open Reddit's log-in, Reddit's share sheet and the page's COMMENT sheet. The game

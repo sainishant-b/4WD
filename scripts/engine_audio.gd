@@ -24,7 +24,9 @@ extends AudioStreamPlayer
 ## pitch are set only when they have moved noticeably (2026-11-30, the user:
 ## frame drops on phones): in a web page each playing sound reports its
 ## position to the page hundreds of times a second and each change is a call
-## into the browser's audio.
+## into the browser's audio. On the web the loops loop seamlessly only because
+## reddit/tools/export-godot.mjs patches Godot's sample looping
+## (`LOOP_NATIVELY`; 2026-12-01, the user: it broke "every second").
 
 const LAYER_RPMS := [1100.0, 3200.0, 5600.0, 8400.0]   # tools/generate_sfx.py ENGINE_RPMS
 const IDLE_RPM := 1100.0
