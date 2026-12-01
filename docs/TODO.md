@@ -42,7 +42,8 @@ Tick items off here as they land; the CHANGELOG has the details.
       is one tap); How to Play sits behind its "?" button.
 - [x] How to Play as step-through cards with moving car demos, TIPS (front + rear = tighter
       turn; turning slows you) and RULES; compulsory before a player's first race, Reddit too
-      (2026-11-29, the user asked).
+      (2026-11-29, the user asked). SKIP ALL, and never forced once a map is finished
+      (2026-12-01).
 - [x] Bare start (timer, mini map, start lights only); no best-time panel or moves hint in a
       race; smaller timer, mini map and speedometer on phones (2026-11-29).
 - [x] A key for every button on a keyboard, shown as a key cap on its corner (2026-11-29).

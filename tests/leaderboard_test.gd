@@ -148,6 +148,13 @@ func _run() -> void:
 	reddit.apply_init({"username": "local_driver", "day": 5000, "levelId": game.level_id(last), "subreddit": "fourwd_test"})
 	_check("a day past the generated circuits falls back to a hand-made level, open even while locked",
 		game.daily_index() == last and game.is_unlocked(last))
+	_check("no finished run in the init: no record of one", not reddit.has_raced)
+	reddit.apply_init({"username": "local_driver", "day": 2, "levelId": daily_id, "subreddit": "fourwd_test",
+		"streak": {"current": 0, "best": 2}})
+	_check("a best streak in the init is a finished run (How to Play is not forced)", reddit.has_raced)
+	reddit.apply_init({"username": "local_driver", "day": 2, "levelId": daily_id, "subreddit": "fourwd_test",
+		"career": {"days": 1, "gold": 0, "silver": 0, "bronze": 0, "wins": 0, "weeks": 0}})
+	_check("... so is a circuit in the player's record", reddit.has_raced)
 	reddit.apply_init({"username": "local_driver", "day": 2, "levelId": daily_id, "subreddit": "fourwd_test"})
 	game.daily_index()
 

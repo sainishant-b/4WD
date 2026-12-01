@@ -7,20 +7,24 @@ extends Control
 ## `HudStyle.pad_icon()`) or keys that do it, its name and two or three words:
 ## pictures and key caps, no sentences (the user asked for it short). Dots under
 ## the card show where you are; BACK steps back (on the first card it leaves).
+## SKIP ALL (every card but the last; 2026-12-01, the user) does what the last
+## card's button does, at once.
 ##
 ## The very first race waits behind it (the user, 2026-11-29: "compulsory
 ## before starting the race for the first time", on every device, Reddit too):
 ## `Game.start_level()` comes here while `Game.has_seen_instructions()` is
-## false, and the last card's LET'S DRIVE carries on to that race; leaving
-## instead goes back to the level screen without racing. Opened from the menu
-## or Today's Circuit's How to Play button it is the same cards, and the last
-## one's GOT IT goes back (Reddit: Today's Circuit; elsewhere the menu).
+## false and the player has never finished a map (`Game.has_completed_a_map()`,
+## 2026-12-01), and the last card's LET'S DRIVE (or SKIP ALL) carries on to
+## that race; leaving instead goes back to the level screen without racing.
+## Opened from the menu or Today's Circuit's How to Play button it is the same
+## cards, and the last one's GOT IT goes back (Reddit: Today's Circuit;
+## elsewhere the menu).
 ##
 ## The car's moves are poses worked out every frame from a clock (`_process`):
 ## only node positions and rotations change, nothing is redrawn. `_build()` runs
 ## again when `Layout` flips and stays on the same card.
-## Keys: Enter (or Right / Space) = NEXT, Left = BACK, each shown as a cap on
-## its button (UiFeel.bind_key); Esc = leave.
+## Keys: Enter (or Right / Space) = NEXT, Left = BACK, S = SKIP ALL, each shown
+## as a cap on its button (UiFeel.bind_key); Esc = leave.
 
 
 # One card each: [name, words, demo, pads (touch), keys]. A pad is [arm, side]
@@ -49,6 +53,7 @@ var _slide: MarginContainer   # the card's contents; slides in on a new card
 var _content: VBoxContainer
 var _dots: Control
 var _back: Button
+var _skip: Button
 var _next: Button
 
 # The current card's moving parts.
@@ -134,25 +139,32 @@ func _build() -> void:
 	_dots.draw.connect(_draw_dots)
 	col.add_child(_dots)
 
+	# BACK | SKIP ALL | NEXT, sharing the card's width; the gold primary stays
+	# on the right, and takes SKIP ALL's room on the last card.
 	var buttons := HBoxContainer.new()
-	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
-	buttons.add_theme_constant_override("separation", 12)
+	buttons.add_theme_constant_override("separation", 10 if narrow else 12)
 	buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(buttons)
 	_back = Button.new()
 	_back.text = "BACK"
 	_back.theme_type_variation = "ButtonGhost"
 	_back.icon = HudStyle.icon(HudStyle.ICON_BACK, Palette.TEXT, 20, 3.2)
-	_back.custom_minimum_size = Vector2(130 if narrow else 170, 56)
-	_back.add_theme_font_size_override("font_size", 20)
 	_back.pressed.connect(_go_back)
-	buttons.add_child(_back)
-	UiFeel.bind_key(_back, [KEY_LEFT])
+	_skip = Button.new()
+	_skip.text = "SKIP ALL"
+	_skip.theme_type_variation = "ButtonGhost"
+	_skip.pressed.connect(_finish)
 	_next = Button.new()   # gold primary (theme default)
-	_next.custom_minimum_size = Vector2(226 if narrow else 280, 56)
-	_next.add_theme_font_size_override("font_size", 22)
 	_next.pressed.connect(_go_next)
-	buttons.add_child(_next)
+	for b: Button in [_back, _skip, _next]:
+		b.custom_minimum_size = Vector2(0, 56)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 16 if narrow else 20)
+		buttons.add_child(b)
+	_next.size_flags_stretch_ratio = 1.4
+	_next.add_theme_font_size_override("font_size", 22)
+	UiFeel.bind_key(_back, [KEY_LEFT])
+	UiFeel.bind_key(_skip, [KEY_S])
 	UiFeel.bind_key(_next, [KEY_ENTER], [KEY_RIGHT, KEY_SPACE])
 
 	_show()
@@ -208,6 +220,7 @@ func _show(dir := 0) -> void:
 	_dots.queue_redraw()
 	var last := _step == CARDS.size() - 1
 	_next.text = ("LET'S DRIVE" if _forced else "GOT IT") if last else "NEXT"
+	_skip.visible = not last   # the last card's own button does the same
 	if dir != 0:
 		_slide.modulate.a = 0.0
 		_slide.position.x = 28.0 * dir
@@ -237,7 +250,8 @@ func _go_back() -> void:
 	_show(-1)
 
 
-## The last card's button: seen now, so no race waits behind it again.
+## The last card's button, and SKIP ALL from any card: seen now, so no race
+## waits behind it again.
 func _finish() -> void:
 	Game.mark_instructions_seen()
 	if _forced:

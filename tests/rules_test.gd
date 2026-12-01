@@ -208,7 +208,9 @@ func _run() -> void:
 
 	print("How to Play before the first race")
 	var seen_before: bool = game.has_seen_instructions()
+	var finished_before: bool = bool(game.progress.get("completed_map", false))
 	game.progress["seen_instructions"] = false
+	game.progress["completed_map"] = false
 	game.casual = false
 	game.start_level(0)
 	await _frames(4)
@@ -218,9 +220,9 @@ func _run() -> void:
 		"scene=%s" % (howto.scene_file_path if howto != null else "none"))
 	for i in howto.CARDS.size() - 1:
 		howto._on_card()   # a tap on the card: the next one
-	_check("taps on the card step through to the last, which says LET'S DRIVE",
-		howto._step == howto.CARDS.size() - 1 and howto._next.text == "LET'S DRIVE",
-		"step %d, %s" % [howto._step, howto._next.text])
+	_check("taps on the card step through to the last, which says LET'S DRIVE (no SKIP ALL there)",
+		howto._step == howto.CARDS.size() - 1 and howto._next.text == "LET'S DRIVE"
+		and not howto._skip.visible, "step %d, %s" % [howto._step, howto._next.text])
 	howto._on_card()
 	await _frames(2)
 	_check("a tap on the last card does not start the race", current_scene == howto)
@@ -229,7 +231,36 @@ func _run() -> void:
 	_check("LET'S DRIVE goes on to the race, and How to Play is not forced again",
 		current_scene.scene_file_path.ends_with("Main.tscn") and game.has_seen_instructions()
 		and not game.race_after_instructions, "scene=%s" % current_scene.scene_file_path)
+
+	print("SKIP ALL, and no How to Play once a map is finished")
+	game.progress["seen_instructions"] = false
+	game.start_level(0)
+	await _frames(4)
+	howto = current_scene
+	_check("SKIP ALL is on the first card", howto != null and howto.scene_file_path.ends_with("Instructions.tscn")
+		and howto._step == 0 and howto._skip.visible and howto._skip.is_visible_in_tree())
+	howto._skip.pressed.emit()
+	await _frames(4)
+	_check("SKIP ALL goes straight on to the race, and How to Play counts as seen",
+		current_scene.scene_file_path.ends_with("Main.tscn") and game.has_seen_instructions()
+		and not game.race_after_instructions, "scene=%s" % current_scene.scene_file_path)
+	game.progress["seen_instructions"] = false
+	game.progress["completed_map"] = true
+	game.start_level(0)
+	await _frames(4)
+	_check("a player who has finished a map is not sent to How to Play",
+		current_scene.scene_file_path.ends_with("Main.tscn") and not game.race_after_instructions,
+		"scene=%s" % current_scene.scene_file_path)
+	var reddit = root.get_node("/root/Reddit")
+	game.progress["completed_map"] = false
+	reddit.has_raced = true
+	game.start_level(0)
+	await _frames(4)
+	_check("... nor is one the Reddit server has a finished run for",
+		current_scene.scene_file_path.ends_with("Main.tscn"), "scene=%s" % current_scene.scene_file_path)
+	reddit.has_raced = false
 	game.progress["seen_instructions"] = seen_before
+	game.progress["completed_map"] = finished_before
 	game.save_progress()
 
 	print("")

@@ -115,6 +115,8 @@ func _run() -> void:
 	_check("Esc goes back to the menu", _on("MainMenu"), _scene())
 	await _key(KEY_H)
 	_check("H opens How to Play", _on("Instructions"), _scene())
+	_check("SKIP ALL shows S on its cap", _cap_shown(current_scene._skip)
+		and current_scene._skip.get_meta(&"ui_keys")[0] == KEY_S)
 	await _key(KEY_ENTER)
 	_check("Enter: the next card", current_scene._step == 1, "step %d" % current_scene._step)
 	await _key(KEY_RIGHT)

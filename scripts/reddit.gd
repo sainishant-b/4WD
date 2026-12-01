@@ -27,6 +27,7 @@ var joined: bool = false        ## The player tapped JOIN on a results card (not
 var subreddit: String = ""      ## The post's subreddit, without "r/" (JOIN's label).
 var day_rank: int = 0           ## The player's place on this day's board; 0 = not on it yet.
 var streak: int = 0             ## The player's current streak of days.
+var has_raced: bool = false     ## The server has a finished run of the player's (any day): How to Play is not forced.
 var start_screen: String = ""   ## "leaderboard" when the post asked to open there.
 var start_handled: bool = false ## Set once the main menu has sent the player to their first screen.
 
@@ -98,6 +99,12 @@ func apply_init(data: Variant) -> void:
 	day_rank = int(me.get("rank", 0)) if me is Dictionary else 0
 	var days: Variant = data.get("streak")
 	streak = int(days.get("current", 0)) if days is Dictionary else 0
+	# A best streak, a circuit in the record, or a time on this post: any of
+	# them means a finished run.
+	var career: Variant = data.get("career")
+	has_raced = (days is Dictionary and int(days.get("best", 0)) > 0) \
+		or (career is Dictionary and int(career.get("days", 0)) > 0) \
+		or (me is Dictionary and float(me.get("timeMs", 0)) > 0.0)
 	init_loaded.emit()
 
 

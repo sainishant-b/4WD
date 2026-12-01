@@ -4,6 +4,26 @@ Running history of major changes. Newest on top. See `CLAUDE.md` for when to add
 
 ## 2026-12-01
 
+- **How to Play: SKIP ALL, and never forced on a player who has finished a map.** *Why:* the
+  user: "there should be skip all button for the tutorial and it should not come up if we
+  completed atleast one game, remember whether the user has completed a map".
+  - *SKIP ALL* sits between BACK and NEXT on every card but the last (where LET'S DRIVE / GOT
+    IT does the same): marks the cards seen and carries on as the last card would, straight to
+    the race when it stood in front of one. Key S. The three buttons now share the card's
+    width (portrait text 16 px, as on the level screen's ghost buttons), and the gold button
+    takes SKIP ALL's room on the last card.
+  - *A finished map is remembered.* save.json keeps `completed_map`, set by every finished
+    race, ranked or casual (`record_result`, `record_casual`); a save from before it counts any
+    level record, since only a finish writes one. `Game.start_level()` forces How to Play only
+    while the cards are unseen **and** no map is finished (`Game.has_completed_a_map()`).
+  - *On Reddit the server's memory counts too* (`Reddit.has_raced`, from `/api/init`: a best
+    streak, a circuit in the player's record, or a time on this post). A web view's own
+    storage can be lost (another device, cleared data, a new app origin), and the server's
+    record follows the logged-in player.
+  - Tests: `rules_test.gd` (SKIP ALL on the first card, not on the last, straight to the race;
+    no forced cards after a finished map or with a server record), `keys_test.gd` (S on SKIP
+    ALL's cap), `leaderboard_test.gd` (`has_raced` from the init's streak or career).
+
 - **The engine hums on without a break on Reddit.** *Why:* the user: "the car revv is still not
   smooth its like it break everysecond instead of a smooth noise". The loops themselves are
   seamless (each seam is no bigger than a normal step between samples). Godot's web build

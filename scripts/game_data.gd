@@ -310,6 +310,7 @@ func _default_progress() -> Dictionary:
 		"settings": {"volume": 0.8, "muted": false, "name": "Player", "controls_hidden": false,
 			"casual_speed": SPEED_MEDIUM},
 		"seen_instructions": false,
+		"completed_map": false,   # finished a race on any map (ranked or casual)
 	}
 
 
@@ -355,6 +356,10 @@ func load_progress() -> void:
 			0, SPEED_NAMES.size() - 1)
 	casual_speed = int(progress["settings"]["casual_speed"])
 	progress["seen_instructions"] = bool(data.get("seen_instructions", false))
+	# A level record is only ever written by a finished race (record_result,
+	# record_casual), so a save from before the flag counts any record.
+	progress["completed_map"] = bool(data.get("completed_map", false)) \
+		or not (progress["levels"] as Dictionary).is_empty()
 
 
 func save_progress() -> void:
@@ -423,6 +428,7 @@ func record_result(idx: int, total: float, lap: float) -> String:
 	elif not rec.has("medal"):
 		rec["medal"] = medal
 	levels[key] = rec
+	progress["completed_map"] = true
 	save_progress()
 	return medal
 
@@ -462,6 +468,7 @@ func record_casual(idx: int, total: float, lap: float) -> bool:
 	if lap > 0.0 and (prev_lap <= 0.0 or lap < prev_lap):
 		rec[lap_key] = lap
 	levels[key] = rec
+	progress["completed_map"] = true
 	save_progress()
 	return improved
 
@@ -613,10 +620,12 @@ func set_player_name(n: String) -> void:
 
 ## Starts a race on the level in slot `idx`, in the current mode. The very
 ## first race waits behind How to Play (the user, 2026-11-29: compulsory before
-## the first race), whose last card carries on to it.
+## the first race), whose last card (or SKIP ALL) carries on to it. A player
+## who has finished a map already never gets it forced on them (the user,
+## 2026-12-01), even if this device has no record of the cards.
 func start_level(idx: int) -> void:
 	current_level = idx
-	if not has_seen_instructions():
+	if not has_seen_instructions() and not has_completed_a_map():
 		race_after_instructions = true
 		Transition.change_scene(SCENE_INSTRUCTIONS)
 		return
@@ -651,6 +660,13 @@ func has_seen_instructions() -> bool:
 func mark_instructions_seen() -> void:
 	progress["seen_instructions"] = true
 	save_progress()
+
+## True once the player has finished a race on any map, ranked or casual
+## (remembered in save.json), or, inside a Reddit post, the server has a
+## finished run of theirs (`Reddit.has_raced`: it outlives the web view's own
+## storage, and follows the player to another device).
+func has_completed_a_map() -> bool:
+	return bool(progress.get("completed_map", false)) or Reddit.has_raced
 
 
 # --- Formatting ------------------------------------------------------------

@@ -54,7 +54,7 @@ puzzle of when to pivot and when to crab.
   your own words if you like; plain times go under the day's pinned times thread), JOIN the
   subreddit, or LOG IN TO RANK when logged out (the run you just did counts after you log in).
 - **Five strikes:** the fifth wall hit ends the race, so every corner matters.
-- **Learn it in seven taps:** before your first race, How to Play steps through one card per
+- **Learn it in seven taps (or skip):** before your first race, How to Play steps through one card per
   control, each with a little car doing the move, then two tips (front + rear for a tighter
   turn; turning costs speed) and the rules.
 - **Small, smooth touches:** start lights, a striped curtain between screens, a tyre rolling

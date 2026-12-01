@@ -75,7 +75,7 @@ the caps hide on touch):
 | Main menu | **Enter** Play · **C** Casual · **L** Leaderboard · **H** How to Play · **S** Settings · **Q** Quit (desktop app) · **Esc** closes Settings |
 | Level screen | **1-7** race that level · **E / M / H** casual car speed · **Esc** back |
 | Today's Circuit (Reddit) | **Enter** drive · **H** How to Play · **C** Casual · **Esc** back |
-| How to Play | **Enter** / **→** next · **←** back · **Esc** leave |
+| How to Play | **Enter** / **→** next · **←** back · **S** skip all · **Esc** leave |
 | Leaderboard | **← / →** switch board · **R** refresh · **Esc** back |
 | Pause | **Esc** (or **P**) resume · **R** restart · **M** menu |
 | Results | **Enter** next level (on Reddit: leaderboard) · **R** retry · **M** menu |
@@ -94,8 +94,11 @@ do it and two or three words; then **TIPS** (front + rear opposite ways = a tigh
 slows you down, shown by a car taking a hairpin) and **RULES** (auto gas, 5 wall hits = out,
 pause). On touch the pads are drawn like the real ones: three touching keys (steer left and
 right, BOOST across the top), with the key to press lit. It comes up by itself in front of your **first race**, on every
-device (Reddit too); LET'S DRIVE on its last card starts that race. After that it is behind
-How to Play on the menu and on Today's Circuit.
+device (Reddit too); LET'S DRIVE on its last card starts that race, and **SKIP ALL** (on every
+card but the last) starts it at once. It never comes up by itself for a player who has finished
+a race on any map: the game remembers that in its save, and on Reddit the server's record of
+the player's runs counts too. After that it is behind How to Play on the menu and on Today's
+Circuit.
 
 ### Controls (touch)
 

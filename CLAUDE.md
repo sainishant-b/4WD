@@ -67,7 +67,13 @@ entry. When in doubt, add one — short is fine.
   **Main scene = `MainMenu.tscn`**. How to Play is **compulsory before the first race**
   (2026-11-29, the user; every device, Reddit too): `Game.start_level()` sends a player who has
   not seen it (`has_seen_instructions()`) there first, with `race_after_instructions` set, and
-  its last card's LET'S DRIVE carries on to the race.
+  its last card's LET'S DRIVE carries on to the race. **SKIP ALL** (every card but the last,
+  key S) does the same at once, and a player who has finished a map is never sent there
+  (2026-12-01, the user: "remember whether the user has completed a map"):
+  `Game.has_completed_a_map()` = save.json's `completed_map` (set by `record_result` /
+  `record_casual`; an older save with any level record counts) or `Reddit.has_raced` (the
+  server's record: a best streak, a circuit in the career, or a time on the post), since a
+  Reddit web view's own storage can be lost.
 - `scripts/` — `car.gd` (physics; emits `wall_touched` once per new wall contact;
   `hit_boost_pad()`, the unused `hit_cone()` + `jump()`), `car_look.gd` (draws the car),
   `car_fx.gd` (sparks, crash burst, smoke, trails, speed lines and their sounds),
