@@ -4,6 +4,17 @@ Running history of major changes. Newest on top. See `CLAUDE.md` for when to add
 
 ## 2026-12-01
 
+- **On a computer, Reddit's "Mobile" frame: a "pick Desktop" tip, and keyboard controls stay.**
+  *Why:* the user: "is it possible to force the game opening in desktop mode", since Reddit on
+  a computer opens the expanded game in a phone-shaped frame with a Mobile / Desktop /
+  Fullscreen menu. Devvit gives an app no say over that menu (`requestExpandedMode` takes only
+  the entry and a title), and the game already picks its layout from the frame's shape. So the
+  loading screen (`reddit/src/client/frame-tip.ts`, tested) and Today's Circuit
+  (`level_select.gd`, `Layout.computer`: no phone, no touchscreen) now say "For a wider view,
+  pick Desktop in the menu at the top" while the frame is phone-shaped, gone once it is wide.
+  And a mouse click no longer brings up the thumb pads in a phone-shaped window (`layout.gd`);
+  only a touch does, so a computer keeps its keyboard controls there. `touch_test.gd` updated.
+
 - **iPad fixes, a cleaner engine sound, a wider pause card and aligned screens.** *Why:* the
   user, testing on an iPad: "the boost button brings up pause menu instead of boost", "the rev
   noise also has some ticking per second and also randomly", "background air noise ... is not

@@ -24,10 +24,16 @@ const PORTRAIT_CONTENT_WIDTH := 398.0
 var portrait: bool = false
 ## True while the thumb pads are in use (shown, and named in the hints). Fixed
 ## on phones. Elsewhere it starts on in a browser that reports a touchscreen,
-## turns on with a touch, or with a mouse click in a phone-shaped window (a
-## desktop browser's mobile view, where the mouse then drives the pads), and
-## turns off again when a key is pressed.
+## turns on with a touch, and turns off again when a key is pressed. A mouse
+## never turns it on (until 2026-12-01 a click in a phone-shaped window did:
+## on a computer, Reddit's "Mobile" frame then brought the pads up at the first
+## click on DRIVE; the user asked for keyboard mode there). Once the pads are
+## up, a mouse presses them like a thumb (touch_controls.gd).
 var touch: bool = false
+## True on a computer: not a phone or tablet, and no touchscreen. Reddit's
+## expanded game on a computer can still be phone-shaped (its "Mobile" frame),
+## so Today's Circuit and the loading screen suggest its "Desktop" size.
+var computer: bool = false
 
 var _touch_only: bool = false
 
@@ -37,6 +43,7 @@ func _ready() -> void:
 		OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
 	)
 	touch = _touch_only or (OS.has_feature("web") and DisplayServer.is_touchscreen_available())
+	computer = not _touch_only and not DisplayServer.is_touchscreen_available()
 	get_tree().root.size_changed.connect(_fit)
 	_fit()
 
@@ -45,11 +52,6 @@ func _input(event: InputEvent) -> void:
 	if _touch_only:
 		return
 	if event is InputEventScreenTouch and not touch:
-		_set_touch(true)
-	elif (
-		event is InputEventMouseButton and event.pressed and portrait and not touch
-		and event.device != InputEvent.DEVICE_ID_EMULATION   # a real mouse, not a touch
-	):
 		_set_touch(true)
 	elif event is InputEventKey and event.pressed and touch:
 		_set_touch(false)
@@ -60,7 +62,6 @@ func _set_touch(on: bool) -> void:
 	changed.emit()
 
 
-## Logical size of the screen right now.
 ## A dialog card's width (pause, results, Settings): `DIALOG_WIDTH` in
 ## landscape; in portrait the view's width less `DIALOG_GUTTER` each side, at
 ## least the safe content width and at most `DIALOG_WIDTH_PORTRAIT` (a tablet).
@@ -75,6 +76,7 @@ func dialog_width() -> float:
 	return clampf(view_size().x - 2.0 * DIALOG_GUTTER, PORTRAIT_CONTENT_WIDTH, DIALOG_WIDTH_PORTRAIT)
 
 
+## Logical size of the screen right now.
 func view_size() -> Vector2:
 	return get_tree().root.get_visible_rect().size
 

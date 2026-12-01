@@ -386,8 +386,10 @@ under the car (both removed that day); don't add readouts to the start.
   `boost_accel` x0.8, `drag` / 0.8, so it builds as gradually) and roads x1.3; don't speed the
   cars up or narrow the roads without asking.
 - **Touch mode** (`Layout.touch`, shows the pads): phones always; elsewhere a touchscreen browser
-  at start, any touch, or a real-mouse click in a portrait window turns it on, a key press turns
-  it off. Ignore mouse events with `device == InputEvent.DEVICE_ID_EMULATION` (copied from
+  at start or any touch turns it on, a key press turns it off. A mouse never turns it on
+  (2026-12-01, the user: keyboard mode on a computer in Reddit's phone-shaped "Mobile" frame;
+  a click there used to bring up the pads); `Layout.computer` (no phone, no touchscreen) is
+  what the "pick Desktop" hints read. Ignore mouse events with `device == InputEvent.DEVICE_ID_EMULATION` (copied from
   touches) anywhere a mouse is handled, or a touch counts twice.
 - Tunable feel lives in `@export` vars on the Car node (mirrors the original physics constants).
 - **Track waypoints are a guide, not the exact road.** `TrackBuilder.centerline()` splines them

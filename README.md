@@ -108,9 +108,9 @@ Circuit.
 ### Controls (touch)
 
 Two thumb pads appear at the bottom of the screen on a phone, in a browser that reports a
-touchscreen, on any device the moment you touch the screen, or when you click a phone-shaped window
-with the mouse (a desktop browser's mobile view; the mouse then presses one pad at a time).
-Pressing a key hides them again. They are two big pads that stay put in the bottom corners,
+touchscreen, or on any device the moment you touch the screen (once they are up, a mouse presses
+one pad at a time too). A mouse click alone keeps the keyboard controls, even in a phone-shaped
+window such as Reddit's "Mobile" frame on a computer. Pressing a key hides them again. They are two big pads that stay put in the bottom corners,
 lifted a little off the edge where a thumb rests, each three big keys that touch: steer left and
 steer right side by side and a gold BOOST key across the top of both. Press the key you want. A
 press reaches the car on the very next physics step.
@@ -372,7 +372,8 @@ The touch controls have their own headless test, run from the project root:
 `godot --headless --fixed-fps 60 --path . -s tests/touch_test.gd` (steering, the BOOST keys,
 the car driving itself, one boost a press, RESTART when stuck, pause, leaving mid-race pausing
 it, the bare countdown (timer, mini map and lights only), the portrait/landscape
-switch, and the mouse pressing the pads in a phone-shaped window). The track geometry has one too:
+switch, a mouse click keeping keyboard mode in a phone-shaped window, and the mouse pressing
+the pads once they are up). The track geometry has one too:
 `godot --headless --path . -s tests/track_test.gd` (no folded edges, no over-tight bends, the
 road never running into itself, gates and start slot on the road, and every boost pad on the
 road, clear of the gates, with room after it, for all 7 levels, the multiplayer track and a
@@ -408,7 +409,10 @@ second: the car and its camera are drawn between steps, and nothing else is).
   waypoints; a hand-made level's from `src/client/tracks.ts`, written from the game by
   `tools/track-shapes.gd` during `npm run export:godot`) as a night circuit with a racer lapping it, the steering demo beside
   it (tyres rolling as they steer), and your best, rank and streak. Tapping Drive opens `game.html`
-  expanded, and only then is the engine downloaded. The game opens on Today's Circuit.
+  expanded, and only then is the engine downloaded. The game opens on Today's Circuit. On a
+  computer Reddit opens it in a phone-shaped "Mobile" frame (its menu offers "Desktop" and
+  "Fullscreen"; an app cannot choose), so there the loading screen (`src/client/frame-tip.ts`)
+  and Today's Circuit suggest picking Desktop, and the game keeps its keyboard controls.
 - **A slimmer engine:** the Web preset exports with fourwd's own build of Godot 4.7's web
   template, not Godot's download: `index.wasm` 24.4 MB instead of 37.7 (6.1 MB gzipped instead
   of 9.7), and on a phone stand-in (CPU slowed 4x, 20 Mbps) the first open takes 13.1 s instead

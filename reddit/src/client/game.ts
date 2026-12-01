@@ -20,6 +20,7 @@ import { avatarPng } from './avatar-image.ts';
 import { muteWhileHidden } from './background-audio.ts';
 import { serveEngineFiles } from './engine-files.ts';
 import { capFrameRate } from './frame-cap.ts';
+import { watchFrameTip } from './frame-tip.ts';
 import { haptic } from './haptics.ts';
 
 type GodotEngine = {
@@ -388,6 +389,7 @@ function buildLegend(box: HTMLElement, touch: boolean): void {
 }
 
 buildLegend(el('loader-hint'), matchMedia('(pointer: coarse)').matches);
+watchFrameTip(el('loader-frame-tip'));
 
 function fail(error: unknown): void {
   console.error(error);

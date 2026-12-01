@@ -41,8 +41,9 @@ extends CanvasLayer
 ##
 ## Godot's own Controls follow a single pointer, which cannot steer two axles
 ## at once; hence the raw InputEventScreenTouch / ScreenDrag handling here.
-## A real mouse works too, as one more finger (one pad at a time), so the pads
-## can be tried in a desktop browser's mobile view.
+## A real mouse works too, as one more finger (one pad at a time), once the
+## pads are up (a touchscreen laptop; a mouse alone never brings them up,
+## Layout.touch).
 ## Shown only while `Layout.touch` is true. game.gd calls `set_enabled(false)`
 ## while the race is paused or finished.
 

@@ -5,7 +5,9 @@ extends Control
 ## circuit (`Game.DAILY_SLOT`; difficulty 1 on Mondays up to 7 on Sundays),
 ## drawn as a diagram, with its top speed, your best, its medal times, a big DRIVE button,
 ## and Back, How to Play and Casual under it. It is the first screen a Reddit
-## player sees (main_menu.gd sends them here), so the race is one tap away.
+## player sees (main_menu.gd sends them here), so the race is one tap away. On
+## a computer in Reddit's phone-shaped "Mobile" frame a line under the buttons
+## suggests its "Desktop" size (`Layout.computer`).
 ##
 ## Everywhere else, and in casual on Reddit too, it is a grid of level cards
 ## (raised cream tiles with a colour bar along the top). Ranked: the bar is the
@@ -213,6 +215,11 @@ func _build_daily() -> void:
 		body.add_child(details)
 		col.add_child(drive)
 		col.add_child(buttons)
+		if Layout.computer:
+			# Reddit's expanded game on a computer opens in its phone-shaped
+			# "Mobile" frame; its menu at the top has a wider "Desktop" one
+			# (2026-12-01, the user; the app cannot pick it).
+			col.add_child(_line("For a wider view, pick Desktop in the menu at the top", 14, Palette.TEXT_LIGHT_MUTED))
 	else:
 		var body := HBoxContainer.new()
 		body.add_theme_constant_override("separation", 24)

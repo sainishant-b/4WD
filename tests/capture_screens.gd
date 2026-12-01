@@ -231,6 +231,7 @@ func _run() -> void:
 	_builder = load("res://scripts/track_builder.gd")
 
 	# ---- Phone (2x), touch ----
+	_layout.computer = false   # as on a phone: no "pick Desktop" hint
 	root.size = Vector2i(860, 1520)
 	await _frames(5)
 	await _race(0, 5)
@@ -299,6 +300,7 @@ func _run() -> void:
 	await _menus("tablet")
 
 	# ---- Desktop, keyboard ----
+	_layout.computer = true
 	root.size = Vector2i(1280, 720)
 	_key()
 	await _race(0, 250)

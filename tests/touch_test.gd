@@ -348,14 +348,18 @@ func _run() -> void:
 		and root.content_scale_size == Vector2i(430, 760), "scale_size=%s" % root.content_scale_size)
 	_check("portrait logical size is at least 430 x 760", view.x >= 429.0 and view.y >= 759.0, "view=%s" % view)
 
-	print("mouse in a phone-shaped window (a desktop browser's mobile view)")
+	print("mouse in a phone-shaped window (Reddit's Mobile frame on a computer)")
 	_key(KEY_X)
 	await _frames(2)
 	_check("a key press goes back to keyboard mode and hides the pads", not _layout.touch and not touch_layer.visible)
 	_mouse(Vector2(view.x * 0.5, 200), true)
 	_mouse(Vector2(view.x * 0.5, 200), false)
 	await _frames(2)
-	_check("a mouse click in a portrait window shows the pads", _layout.touch and touch_layer.visible)
+	_check("a mouse click in a portrait window stays in keyboard mode", not _layout.touch and not touch_layer.visible)
+	_touch(6, Vector2(view.x * 0.5, 200), true)   # a touch brings the pads up (a touchscreen laptop)
+	_touch(6, Vector2(view.x * 0.5, 200), false)
+	await _frames(2)
+	_check("a touch shows the pads", _layout.touch and touch_layer.visible)
 	await _frames(1)
 	var pad_at: Vector2 = touch_layer._pads[0].center
 	_check("portrait pads still sit in the bottom corners", pad_at.y > view.y * 0.75

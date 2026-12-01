@@ -208,6 +208,19 @@ body {
   box-shadow: 0 0 0 3px var(--ink), 0 5px 0 3px var(--ink), 0 12px 20px 3px rgba(10, 20, 63, 0.45);
 }
 
+/* "For a wider view, pick Desktop ..." (frame-tip.ts): quiet, under the legend. */
+.frame-tip {
+  margin: 14px 0 0;
+  max-width: 320px;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.frame-tip[hidden] {
+  display: none;
+}
+
 .pair {
   display: flex;
   align-items: center;
