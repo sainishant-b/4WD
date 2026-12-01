@@ -59,7 +59,9 @@ puzzle of when to pivot and when to crab.
   turn; turning costs speed) and the rules.
 - **Small, smooth touches:** start lights, a striped curtain between screens, a tyre rolling
   along the loading bar, a racer lapping today's track on the post, buttons that press and
-  click, and a phone buzz on a crash.
+  click softly, and a phone buzz on a crash and a boost (Settings can turn it off).
+- **Your way round:** Settings can swap the front and rear steering, keys and thumb pads
+  alike.
 - **Boost pads:** gold chevron pads fling you down the straights.
 - **A night circuit:** dark asphalt under street lamps, glowing limit lines, a grandstand and a
   lit gantry at the start; sparks off the walls, light trails, speed lines and a sound for each.
@@ -85,7 +87,8 @@ puzzle of when to pivot and when to crab.
   JavaScript version, plus a traction assist so the car goes where its wheels point.
 - **Tracks:** each circuit is a list of waypoints turned into a road by a centripetal
   Catmull-Rom spline that is resampled and relaxed so the road edge can never fold over itself.
-- **Reddit:** a Devvit Web app. The Godot Web export runs in the expanded post view. Reddit's
+- **Reddit:** a Devvit Web app. The Godot Web export runs in the expanded post view, on my own
+  build of Godot's web engine (no 3D, only the modules the game uses: a third smaller). Reddit's
   content-security policy blocks the inline script in Godot's default page, so the app ships its
   own loader and talks to the game through `JavaScriptBridge.get_interface` (never `eval`).
   A Hono server on Devvit keeps the boards and streaks in Devvit redis.
@@ -96,9 +99,10 @@ puzzle of when to pivot and when to crab.
 
 ### Challenges
 
-- Running a 38 MB WebAssembly game engine inside a Reddit post under a strict CSP. It ships
-  gzipped (under 10 MB, unzipped in the browser as it arrives) and is cached, so a player coming
-  back for tomorrow's circuit downloads nothing.
+- Running a WebAssembly game engine inside a Reddit post under a strict CSP. Godot's own web
+  engine is 38 MB; I build it from source without 3D and the modules the game never uses
+  (24 MB), ship it gzipped (about 6 MB, unzipped in the browser as it arrives) and cache it, so
+  a player coming back for tomorrow's circuit downloads nothing.
 - Two-thumb controls for two steering axles: Godot's own controls follow one pointer, so the
   pads read raw multi-touch events.
 - Making hairpins drivable: the track builder had to guarantee the road never folds.
@@ -116,8 +120,10 @@ puzzle of when to pivot and when to crab.
   camera fixed it without touching the physics, so times stay comparable.
 - **Reddit's sandbox shapes the design.** Its content-security policy blocks Godot's stock
   loader, so I wrote my own. I talk to the game through a JavaScript interface instead of
-  `eval`. The 38 MB engine ships gzipped to about 10 MB and is cached, so tomorrow's circuit
-  costs nothing to load.
+  `eval`. Every upload of the app gets a new web address, so its first open downloads
+  everything again; a slimmer engine build (no 3D, only the modules the game uses, the same
+  drawing code) took the gzipped download from about 10 MB to 6 and the first open on a slow
+  phone from about 16 s to 13. Tomorrow's circuit on the same version costs nothing to load.
 - **A daily game needs a content pipeline.** One hand-made track a day doesn't scale, so the
   circuits are generated:
   - a seeded loop drawn along a spline that can't fold over itself;

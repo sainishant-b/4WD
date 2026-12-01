@@ -1,6 +1,8 @@
 node_modules/
 dist/
 .export/
+# The slimmer Godot web engine, built by tools/build-engine.mjs
+engine/
 
 # Generated into public/ by tools/build.mjs and tools/export-godot.mjs
 public/splash.js

@@ -87,6 +87,12 @@ func _run() -> void:
 	_check("S opens Settings", settings.visible)
 	await _key(KEY_ENTER)
 	_check("with Settings open, Enter does not press Play behind it", _on("MainMenu"), _scene())
+	# (Not pressed here: a flip saves the setting, and this test leaves the save alone.)
+	var swap := _find_button(current_scene, "Swap front and rear steering")
+	var vibration := _find_button(current_scene, "Vibrate on a crash or boost")
+	_check("Settings' swap and vibration switches show F and V on their caps", swap != null
+		and vibration != null and _cap_shown(swap) and _cap_shown(vibration)
+		and swap.get_meta(&"ui_keys")[0] == KEY_F and vibration.get_meta(&"ui_keys")[0] == KEY_V)
 	await _key(KEY_ESCAPE)
 	_check("Esc closes Settings", not settings.visible)
 	await _key(KEY_R, true)

@@ -1,7 +1,7 @@
 // Serves the Godot engine's two big downloads (index.wasm and index.pck) to its
 // loader in index.js faster than the plain files would:
 //
-// - index.wasm comes from index.wasm.gz (about 10 MB instead of 38 MB) and is
+// - index.wasm comes from index.wasm.gz (about 6 MB instead of 24 MB) and is
 //   unzipped in the browser as it arrives, so the engine still compiles while
 //   it downloads and the loading bar (which counts unzipped bytes against the
 //   sizes in GODOT_CONFIG) still fills.
@@ -9,7 +9,11 @@
 //   tomorrow's circuit starts without downloading them again. Each has its own
 //   cache, named by a hash of that file alone: the engine (index.wasm.gz) only
 //   changes with the Godot version, so a new build of the game downloads just
-//   index.pck again (~1 MB), not the engine (~10 MB). Older caches are deleted.
+//   index.pck again (~1 MB), not the engine (~6 MB). Older caches are deleted.
+//   That only holds on one web address (e.g. `npm run local`): Reddit serves
+//   each app version from its own (`<app>-<sub>-<version>-webview.devvit.net`),
+//   whose storage starts empty, so there the first start of every new version
+//   downloads both, and the old version's caches stay behind on its address.
 //
 // Godot's loader fetches both files with the global fetch, so this wraps
 // window.fetch for exactly those two names. Whatever fails (no
@@ -152,7 +156,7 @@ function watchErrors(stream: Bytes, onError: () => void): Bytes {
   });
 }
 
-/** Deletes the caches older builds left (an engine one holds ~10 MB). */
+/** Deletes the caches older builds left (an engine one holds ~6 MB). */
 async function dropOtherVersions(keep: readonly string[]): Promise<void> {
   try {
     for (const name of await caches.keys()) {

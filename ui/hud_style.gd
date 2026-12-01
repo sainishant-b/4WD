@@ -39,11 +39,22 @@ const KEYBOARD_LEGEND := [
 	[["W", "/", "^"], "BOOST"], [["ESC"], "PAUSE"],
 ]
 # On touch a cap is a thumb pad, drawn like the real one (`pad_icon()`): "F" =
-# the left (front, red) pad, "R" = the right (rear, gold) one, then which arm to
-# press ("^" = its BOOST key). Between two pads "/" means either one.
+# the front (red) pad, "R" = the rear (gold) one, then which arm to press ("^" =
+# its BOOST key). Between two pads "/" means either one. The pads keep their
+# colours when Settings swaps them over, so these never change.
 const TOUCH_LEGEND := [
 	[["F<>"], "FRONT"], [["R<>"], "REAR"], [["F^", "/", "R^"], "BOOST"],
 ]
+# Settings' "Swap front and rear" (Game.set_axles_swapped keeps this in step):
+# A / D then steer the rear wheels and Left / Right the front.
+static var axles_swapped := false
+const _SWAPPED_KEYS := {"A": "<", "D": ">", "<": "A", ">": "D"}
+
+
+## The key cap a steering key from the legends or How to Play stands for now:
+## itself, or its counterpart on the other axle while the axles are swapped.
+static func axle_key(token: String) -> String:
+	return _SWAPPED_KEYS.get(token, token) if axles_swapped else token
 
 static var _glow: GradientTexture2D
 static var _vignette: GradientTexture2D
@@ -316,7 +327,7 @@ static func controls_legend(touch: bool, per_row: int, font_size: int, omit: Arr
 				var tint := Palette.POP if token.begins_with("F") else Palette.GOLD
 				pair.add_child(pad_icon(token.substr(1), font_size + 20.0, tint))
 			else:
-				pair.add_child(cap(token, font_size))
+				pair.add_child(cap(axle_key(token), font_size))
 		var action := Label.new()
 		action.text = String(entries[i][1])
 		action.add_theme_font_size_override("font_size", font_size)

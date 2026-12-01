@@ -7,6 +7,8 @@ extends Node
 ##
 ##   front_steer_input : front wheels -1..1   (A / D, or the left pad's steering keys)
 ##   rear_steer_input  : rear  wheels -1..1   (Left / Right, or the right pad's steering keys)
+##   (Settings' "Swap front and rear", `Game.is_axles_swapped()`, trades the
+##   keys over: A / D steer the rear, Left / Right the front; the pads swap too.)
 ##   boost             : W or Up, or the BOOST key on top of either pad; held or
 ##                       not, one press fires ONE boost when the meter is full
 ##
@@ -38,17 +40,21 @@ func _physics_process(_delta: float) -> void:
 
 
 func _merge() -> void:
-	var kf := 0.0
+	var ad := 0.0
 	if Input.is_physical_key_pressed(KEY_A):
-		kf -= 1.0
+		ad -= 1.0
 	if Input.is_physical_key_pressed(KEY_D):
-		kf += 1.0
+		ad += 1.0
 
-	var kr := 0.0
+	var arrows := 0.0
 	if Input.is_physical_key_pressed(KEY_LEFT):
-		kr -= 1.0
+		arrows -= 1.0
 	if Input.is_physical_key_pressed(KEY_RIGHT):
-		kr += 1.0
+		arrows += 1.0
+
+	var swapped: bool = Game.is_axles_swapped()
+	var kf := arrows if swapped else ad
+	var kr := ad if swapped else arrows
 
 	front_steer_input = kf if kf != 0.0 else touch_front
 	rear_steer_input = kr if kr != 0.0 else touch_rear

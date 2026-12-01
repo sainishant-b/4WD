@@ -141,6 +141,19 @@ func login() -> void:
 		_bridge.login()
 
 
+## A phone buzz of about `ms` through the page (haptics.ts: the Vibration API,
+## or on an iPhone a hidden switch's haptic tick). False when there is no page
+## to ask (UiFeel.buzz then uses Godot's own vibration).
+func haptic(ms: int) -> bool:
+	if page_transport.is_valid():
+		page_transport.call("haptic", [ms], func(_result: String) -> void: pass)
+		return true
+	if _bridge == null:
+		return false
+	_bridge.haptic(ms)
+	return true
+
+
 ## Reddit's share sheet for this post; `done` gets "shared", or "" if it failed.
 func share(title: String, text: String, done: Callable) -> void:
 	_page_call("share", [title, text], done)

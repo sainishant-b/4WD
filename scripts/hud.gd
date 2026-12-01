@@ -30,7 +30,8 @@ extends CanvasLayer
 ## runs again whenever `Layout` flips (landscape <-> portrait, keyboard <-> touch).
 ## On touch every readout is drawn at `TOUCH_SCALE` (the user, 2026-11-25 and
 ## again 2026-11-29: the panels hid too much of the track next to the big thumb
-## pads; "reduce the size of ... timer and map and speedometer"), with no text
+## pads; "reduce the size of ... timer and map and speedometer"; then 2026-12-01,
+## "very small ... increase the size by only a bit": 0.65 -> 0.72), with no text
 ## under `MIN_FONT`. Buttons (pause, RESTART), the mute button
 ## (`MuteButton.size_scale`, put back on exit) and the wall-hit banner keep the
 ## larger `TOUCH_BUTTON_SCALE`, so they stay easy to hit and read.
@@ -74,8 +75,10 @@ extends CanvasLayer
 
 signal ui_action(action: String)
 
-const TOUCH_SCALE := 0.65         # the readouts' size on a touchscreen (1 = keyboard)
-const TOUCH_BUTTON_SCALE := 0.75  # buttons and banners on a touchscreen
+const TOUCH_SCALE := 0.72         # the readouts' size on a touchscreen (1 = keyboard)
+const TOUCH_BUTTON_SCALE := 0.82  # buttons and banners on a touchscreen
+## Middle of the portrait top bar (`_span(_p_time, 8, 8, 62)`), unscaled.
+const PORTRAIT_BAR_MIDDLE := 8.0 + 62.0 * 0.5
 const MIN_FONT := 9               # px: no HUD text is drawn smaller
 const UNSEEN := 0.01              # alpha of what waits for GO: drawn, but not seen (see the header)
 
@@ -402,9 +405,14 @@ func _layout() -> void:
 		_layout_landscape(touch)
 	_s = bs
 	if Layout.portrait:
-		# Mute button in the corner (MuteButton autoload), pause just left of it.
-		_box(_pause_button, 1.0, 0.0, -(MuteButton.RESERVED_PORTRAIT + 40.0), 19, 40, 40)
+		# Mute button in the corner (MuteButton autoload), pause just left of it,
+		# both centred on the top bar (2026-12-01, the user: they hung off its
+		# bottom edge). The bar is drawn at the readouts' scale, the buttons at bs.
+		var top := PORTRAIT_BAR_MIDDLE * TOUCH_SCALE / bs - 20.0 if touch else 19.0
+		MuteButton.top_y = top * bs
+		_box(_pause_button, 1.0, 0.0, -(MuteButton.RESERVED_PORTRAIT + 40.0), top, 40, 40)
 	else:
+		MuteButton.top_y = -1.0
 		_box(_pause_button, 1.0, 0.0, -(MuteButton.RESERVED_LANDSCAPE + 48.0), 12, 48, 48)
 	_font(_warn_label, 26 if Layout.portrait else 32)
 	_box(_stuck_box, 0.5, 0.5, -130, 34, 260, 110)   # just under the car
@@ -418,6 +426,7 @@ func _layout() -> void:
 
 func _exit_tree() -> void:
 	MuteButton.size_scale = 1.0   # other screens keep the full-size button
+	MuteButton.top_y = -1.0
 
 	var narrow := Layout.portrait
 	for panel in _modal_panels:

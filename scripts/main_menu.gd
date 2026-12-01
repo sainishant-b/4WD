@@ -1,10 +1,12 @@
 extends Control
 ## Title screen: Play -> Level Select (ranked: one lap, five wall hits; on
 ## Reddit, Today's Circuit), Casual -> every map for three laps with no wall-hit
-## limit, Leaderboard, How to Play, Settings (volume), Quit. UI is built in code by `_build()`, which runs again when
+## limit, Leaderboard, How to Play, Settings (volume, swap front and rear
+## steering, vibration), Quit. UI is built in code by `_build()`, which runs again when
 ## `Layout` flips, so the same screen fits a desktop window and a portrait phone.
 ## Keys (UiFeel.bind_key, caps on the buttons): Enter Play, C Casual,
-## L Leaderboard, H How to Play, S Settings, Q Quit; Esc closes Settings.
+## L Leaderboard, H How to Play, S Settings, Q Quit; in Settings F flips the
+## swap, V the vibration, Esc closes it.
 ## Styling comes from the design-system theme
 ## (res://ui/fourwd_theme.tres) + Palette tokens: gold primary CTA,
 ## red-orange secondary, cream ghost, red danger, on a cream card over the
@@ -160,6 +162,15 @@ func _build_settings_overlay() -> void:
 	slider.value_changed.connect(func(v): Game.set_volume(v))
 	vb.add_child(slider)
 
+	# On / off settings (2026-12-01, the user): which keys and pad steer which
+	# axle, and the phone buzz on a crash or a boost.
+	var swap := _switch_row("Swap front and rear steering", Game.is_axles_swapped, Game.set_axles_swapped)
+	vb.add_child(swap)
+	UiFeel.bind_key(swap, [KEY_F])
+	var vibration := _switch_row("Vibrate on a crash or boost", Game.is_vibration_on, Game.set_vibration)
+	vb.add_child(vibration)
+	UiFeel.bind_key(vibration, [KEY_V])
+
 	var back := Button.new()
 	back.text = "Back"
 	back.theme_type_variation = "ButtonGhost"
@@ -167,6 +178,46 @@ func _build_settings_overlay() -> void:
 	back.pressed.connect(func(): _settings_overlay.visible = false)
 	vb.add_child(back)
 	UiFeel.bind_key(back, [KEY_ESCAPE])
+
+
+## A setting that is on or off, drawn like the results card's flair switch
+## (hud.gd): a sunk row, its words on the left and a switch on the right, gold
+## with the knob right when on. A tap (or its key) flips it.
+func _switch_row(text: String, read: Callable, write: Callable) -> Button:
+	var row := Button.new()
+	row.text = text
+	row.custom_minimum_size = Vector2(0, 48)
+	row.add_theme_font_size_override("font_size", 16)
+	row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		var sb := HudStyle.inset(14)
+		sb.content_margin_left = 16.0
+		sb.content_margin_right = 76.0   # room for the switch
+		sb.content_margin_top = 4.0
+		sb.content_margin_bottom = 4.0
+		if state == "hover":
+			sb.bg_color = Palette.SURFACE_INSET.lightened(0.04)
+		elif state.contains("pressed"):
+			sb.bg_color = Palette.STROKE
+		row.add_theme_stylebox_override(state, sb)
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		row.add_theme_color_override(c, Palette.TEXT)
+	row.focus_mode = Control.FOCUS_NONE
+	row.pressed.connect(func() -> void:
+		write.call(not bool(read.call()))
+		row.queue_redraw())
+	row.draw.connect(func() -> void:
+		var on := bool(read.call())
+		var s := row.size
+		var track := Rect2(s.x - 66.0, s.y * 0.5 - 14.0, 50.0, 28.0)
+		var sb := HudStyle.pill(Palette.GOLD if on else Palette.STROKE)
+		sb.border_color = Palette.INK
+		sb.set_border_width_all(HudStyle.OUTLINE)
+		row.draw_style_box(sb, track)
+		var at := Vector2(track.end.x - 14.0 if on else track.position.x + 14.0, track.get_center().y)
+		row.draw_circle(at + Vector2(0, 1.5), 9.0, Palette.INK, true, -1.0, true)
+		row.draw_circle(at, 7.5, Palette.SURFACE, true, -1.0, true))
+	return row
 
 
 func _on_play() -> void:

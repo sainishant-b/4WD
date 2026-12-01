@@ -158,6 +158,24 @@ func _run() -> void:
 	reddit.apply_init({"username": "local_driver", "day": 2, "levelId": daily_id, "subreddit": "fourwd_test"})
 	game.daily_index()
 
+	print("phone buzz through the page")
+	var layout = root.get_node("/root/Layout")
+	var ui_feel = root.get_node("/root/UiFeel")
+	var touch_before: bool = layout.touch
+	var vibration_before: bool = bool(game.progress["settings"].get("vibration", true))
+	layout._set_touch(true)
+	game.progress["settings"]["vibration"] = true   # in memory only
+	_page_calls.clear()
+	ui_feel.buzz(60)
+	_check("a buzz on a phone in a post asks the page (FWS.haptic)", _page_calls == [["haptic", [60]]],
+		str(_page_calls))
+	game.progress["settings"]["vibration"] = false
+	_page_calls.clear()
+	ui_feel.buzz(60)
+	_check("... and nothing with Settings' Vibration off", _page_calls.is_empty(), str(_page_calls))
+	game.progress["settings"]["vibration"] = vibration_before
+	layout._set_touch(touch_before)
+
 	var loaded: Array = []
 	board.scores_loaded.connect(func(level: int, rows: Array) -> void: loaded.append([level, rows]))
 	var failed: Array = []

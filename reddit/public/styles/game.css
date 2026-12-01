@@ -75,9 +75,20 @@ body {
   justify-content: center;
   gap: 12px;
   background-color: var(--bg);
+  overflow: hidden;
+  text-align: center;
+}
+
+/* The stripes, on a layer of their own that slides (see stripes-drift). */
+#loader::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 -80px;
+  z-index: -1;
   background-image: repeating-linear-gradient(-45deg, var(--bg-stripe) 0 28px, transparent 28px 56px);
   animation: stripes-drift 3.3s linear infinite;
-  text-align: center;
+  will-change: transform;
+  pointer-events: none;
 }
 
 /* Once the engine runs, the loader fades out over the game's first frames. */
@@ -425,10 +436,13 @@ body {
 }
 
 /* The backdrop stripes drift right, like the game's menus (HudStyle.Backdrop):
-   one stripe period along x (56px * sqrt 2) every 3.3 s, about 24 px/s. */
+   one stripe period along x (56px * sqrt 2) every 3.3 s, about 24 px/s. The
+   striped layer starts 80 px left of the screen and slides by moving it, not
+   its background: a sliding background-position wraps the gradient's tile
+   round, a visible seam on phones (2026-12-01, the user). */
 @keyframes stripes-drift {
-  from { background-position: 0 0; }
-  to { background-position: 79.196px 0; }
+  from { transform: translateX(0); }
+  to { transform: translateX(79.196px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

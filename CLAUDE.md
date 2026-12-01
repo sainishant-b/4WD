@@ -43,8 +43,11 @@ entry. When in doubt, add one — short is fine.
   `MuteButton` (`scripts/mute_button.gd`) — the speaker button in the top-right corner of every
   screen. **Keep that corner free** on every screen (`MuteButton.RESERVED_*`, times its
   `size_scale`, which the race HUD shrinks on touch); `UiFeel`
-  (`scripts/ui_feel.gd`) — every button presses in and clicks, a new screen's buttons fade in,
-  the interface sounds (`sound()`), phone buzz (`buzz()`), buttons' keyboard keys (`bind_key()`); `Transition`
+  (`scripts/ui_feel.gd`) — every button presses in and clicks (a soft, quiet "tock" as it goes
+  down, 2026-12-01, the user: "low volume satisfying"), a new screen's buttons fade in,
+  the interface sounds (`sound()`), phone buzz (`buzz()`: a wall hit, a lost race and a boost;
+  Settings' Vibration turns it off; in a Reddit post it goes through the page's `FWS.haptic`,
+  `reddit/src/client/haptics.ts`, which also tries an iPhone's haptic tick), buttons' keyboard keys (`bind_key()`); `Transition`
   (`scripts/transition.gd`) — the striped curtain between screens: **change scenes through
   `Game.goto_*` / `Transition.change_scene()`**, never `change_scene_to_file` in game code (pass
   `animate = false` for a redirect on the way in). It switches at once when headless.
@@ -88,7 +91,8 @@ entry. When in doubt, add one — short is fine.
   drawn for menus, used by Reddit's Today's Circuit screen),
   `speedometer.gd` (radial speed gauge `_draw()`), `checkpoint.gd`, `main_menu.gd`, `instructions.gd`,
   `level_select.gd` (on Reddit: Today's Circuit, the one daily level; elsewhere the level grid),
-  `engine_audio.gd` (four engine loops crossfaded by rpm; idles and revs through the countdown),
+  `engine_audio.gd` (four engine loops crossfaded by rpm; silent until GO, the user,
+  2026-12-01: no revving on the start lights, as before 2026-11-30),
   `touch_controls.gd` (multi-touch twin thumb pads; a real mouse works too),
   `layout.gd` (`Layout` autoload).
 - `tests/` — `.gdignore`d (never exported). `touch_test.gd` feeds real multi-touch events into the
@@ -160,8 +164,23 @@ entry. When in doubt, add one — short is fine.
   build restarted it from the main thread's "ended" event, a gap each time round (2026-12-01,
   the user: the engine broke "every second"; its loops are ~1 s). The engine is cached
   under a hash of the engine alone (`ENGINE_VERSION`) and `index.pck` under a hash of the game
-  (`GAME_VERSION`), so an upload costs returning players ~1 MB, not 10 (2026-11-30, the user:
-  "the loading time has increased by a lot"). Keep the first screen light: the menus must not
+  (`GAME_VERSION`) (2026-11-30, the user: "the loading time has increased by a lot"). **That
+  split saves nothing on Reddit:** Reddit serves each app version from its own web address
+  (`{slug}-{location}-{version}-webview.devvit.net`, per Devvit's protos) and the Cache API
+  belongs to one address, so the first open after every upload downloads it all again (~7 MB; ~11 MB with Godot's own engine)
+  (2026-12-01, the user: "the loading time has increased again"; the second open is cached).
+  So **the engine is our own, smaller build** (2026-12-01, the user: yes, "but it should not
+  change the frames, resolution or quality"): `reddit/tools/build-engine.mjs` (`npm run
+  build:engine`) builds Godot 4.7's web template from source exactly as Godot's official one
+  (Emscripten 4.0.20, `production=yes`, no threads) minus 3D, 2D navigation, the advanced GUI
+  nodes and every module not in its `KEEP` list (GDScript, FreeType, text_server_adv, SVG, WebP,
+  2D physics, multiplayer, ENet); wasm 37.7 -> 24.4 MB, gz 9.7 -> 6.1 MB. It goes to the
+  git-ignored `reddit/engine/web_nothreads_release.zip`, which the Web preset names as
+  `custom_template/release`; the toolchain lives outside the repo (README "A slimmer engine").
+  **A class or module left out fails only in the browser** (the editor and the headless tests
+  have everything): before using a new node, resource or module type in a script or scene,
+  check it is in the build, and add it to `KEEP` (or drop a `disable_*` switch) and rebuild if
+  not. Keep the first screen light: the menus must not
   `preload` the race (`game.gd` pulls in the car; it cost ~0.4 s natively on Today's Circuit).
 - `docs/CHANGELOG.md` — running history of changes. `docs/TODO.md` — the hackathon to-do list
   (tick items off as they land; the user's own direction for the daily maps is still to come).
@@ -302,7 +321,14 @@ washed red for FRONT / gold for REAR, the one to press lit); keep it looking lik
 Touch (phones, incl. the Reddit web view): two thumb pads — **left** = front wheels, **right**
 = rear wheels (press the left/right keys) · the **BOOST** key on top of either pad = boost · **II**
 button = pause · the RESTART button when stuck. This scheme is the user's own design; don't
-change it without asking. The pads are **fixed buttons, not joysticks** (2026-11-25, the user:
+change it without asking. **Settings' "Swap front and rear steering"** (2026-12-01, the user;
+off by default, `Game.is_axles_swapped()`, saved as `swap_axles`) trades the axles over on
+every device at once: A / D steer the rear and Left / Right the front (`InputState`), the
+right pad becomes the red FRONT pad and the left the gold REAR (`touch_controls.gd`
+`_apply_axles()`: a pad's colour follows its axle, so the touch legends never change), and
+keyboard key caps in the legends and How to Play go through `HudStyle.axle_key()`
+(`HudStyle.axles_swapped`, kept in step by Game). The Reddit loading screen's HTML legend
+cannot know the setting and always shows the default. The pads are **fixed buttons, not joysticks** (2026-11-25, the user:
 they must "stay at a place" and be pressed): they sit still in the bottom corners and a finger
 presses the arm it is on, read from the pad's centre (`pressed_at()`), never from where it
 landed; on the seam under BOOST it presses both. Don't make them follow the thumb again.
@@ -392,10 +418,10 @@ under the car (both removed that day); don't add readouts to the start.
   `HudStyle.style_panel_label` (no outline); text straight over the track uses
   `style_floating_label` (white, INK halo). Menu screens start their `_build()` with
   `HudStyle.add_backdrop(self)`; their titles use `style_title()` (white on a hard INK shadow).
-  On touch the race HUD is drawn at `hud.gd` `TOUCH_SCALE` (0.65 since 2026-11-29, 0.8 before;
+  On touch the race HUD is drawn at `hud.gd` `TOUCH_SCALE` (0.72 since 2026-12-01, the user: "only a bit" bigger; 0.65 from 2026-11-29, 0.8 before;
   the user wanted more of the track in view beside the big pads, then the timer, map and
   speedometer smaller still), no text under `MIN_FONT`; buttons, the mute button and banners use
-  `TOUCH_BUTTON_SCALE` (0.75). Place readouts in `_layout_*()` with `_box()` / `_span()` /
+  `TOUCH_BUTTON_SCALE` (0.82; in portrait the pause and mute buttons are centred on the top bar, `MuteButton.top_y`). Place readouts in `_layout_*()` with `_box()` / `_span()` /
   `_font()`, which apply it, never by setting offsets or font sizes directly.
 - **Polish stays minimal** (the user, 2026-11-23: "dont go overboard ... keep it minimal in
   taste and smooth and high resolution"): short eased tweens (0.2-0.45 s, back-out for things

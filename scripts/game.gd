@@ -145,8 +145,7 @@ func _spawn_car(pid: int, pos: Vector2, rot: float) -> void:
 		_car = car
 		_hud.set_car(pos, rot)
 		car.wall_touched.connect(_on_wall_touched)
-		car.set_physics_process(false)   # frozen until the countdown hits GO
-		_set_engine("idling", true)      # it idles and revs on the lights
+		car.set_physics_process(false)   # frozen (and its engine silent) until the countdown hits GO
 
 
 ## What the synchronizer replicates from the authority to everyone else.
@@ -226,9 +225,6 @@ func _process(delta: float) -> void:
 					_last_count = cn
 					if _sfx_beep.stream != null:
 						_sfx_beep.play()
-					var engine := _engine()
-					if engine != null:
-						engine.call("blip")
 				_hud.show_countdown(str(cn))
 			else:
 				_begin_race()
@@ -252,7 +248,6 @@ func _begin_race() -> void:
 	_state = State.RACING
 	if _car != null:
 		_car.set_physics_process(true)
-	_set_engine("idling", false)
 	_elapsed = 0.0
 	_lap_start = 0.0
 	_go_hide_t = 0.6

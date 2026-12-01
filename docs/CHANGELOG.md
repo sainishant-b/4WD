@@ -4,6 +4,79 @@ Running history of major changes. Newest on top. See `CLAUDE.md` for when to add
 
 ## 2026-12-01
 
+- **Phone HUD a little larger, pause and mute centred on the top bar; seamless loader stripes.**
+  *Why:* the user, on a phone: the pause and volume buttons were "not aligned" and "very small
+  all the ui. Increase the size by only a bit", and the loading screen's stripes had a
+  mismatch. `hud.gd` `TOUCH_SCALE` 0.65 -> 0.72 and `TOUCH_BUTTON_SCALE` 0.75 -> 0.82; in
+  portrait both buttons are centred on the top bar (`MuteButton.top_y`, new; they hung off
+  its bottom edge). The thumb pads are unchanged. The Reddit pages' stripes
+  (`game.css` `#loader::before`, `splash.css` `body::before`) now slide as a layer moved by
+  `transform`, not by `background-position`, whose tile wrapped round as a visible seam.
+
+- **A slimmer web engine: a quicker start on Reddit, same frames and look.** *Why:* the user:
+  "the loading time has increased again", then yes to a smaller engine, "but it should not
+  change the frames, resolution or quality of the game". The Web preset now exports with
+  fourwd's own build of Godot 4.7's web template (`reddit/tools/build-engine.mjs`, `npm run
+  build:engine`; written to the git-ignored `reddit/engine/web_nothreads_release.zip`, named in
+  `export_presets.cfg` `custom_template/release`). It is built the way Godot's official one is
+  (Emscripten 4.0.20, `production=yes`, release, no threads, thin LTO) minus what the game never
+  uses: 3D, 2D navigation, the advanced GUI nodes (Tree, TextEdit, RichTextLabel, popups ...) and
+  every module but GDScript, FreeType, the advanced text server, SVG, WebP, 2D physics,
+  multiplayer and ENet. Nothing that draws, sounds or simulates changed.
+  - Engine: `index.wasm` 37.7 -> 24.4 MB, `index.wasm.gz` 9.7 -> 6.1 MB. The game's `index.pck`
+    is byte-identical.
+  - On a phone stand-in (Edge, CPU slowed 4x, 20 Mbps, local server, 3 runs each): first open
+    15.9 -> 13.1 s, a returning player (cached files, new tab) 13.1 -> 11.3 s; the engine is
+    downloaded and compiled at 3.8 s instead of 5.6 s.
+  - Same frames: CPU per race frame at 4x 24.3 ms vs 24.8 ms (4-5 runs each, within noise),
+    same canvas sizes (780x1688 on a 390x844 phone at 2x, 1280x720). Same look: Today's
+    Circuit on a phone and on a desktop differs from the official engine only in the drifting
+    stripes, as two official runs do; every card, letter, icon and the circuit picture match
+    pixel for pixel. How to Play, the menu, the leaderboard (avatars), Settings and a race up to
+    RESTART run with no console errors.
+  - `export-godot.mjs` stops with how to build it if the preset's engine is missing; its two
+    patches (audio batching, native loops) still match. The rest of the wait (~9 s on the
+    stand-in) is the engine starting the game, not the download.
+
+- **Why loading got slower after uploads (docs only, no code change).** *Why:* the user: "the
+  loading time has increased again". Nothing in the loader changed, and the engine's hash
+  (`ENGINE_VERSION`) is still Godot 4.7's template wasm. The cause is Reddit's hosting: each app
+  version is served from its own web address (`{slug}-{location}-{version}-webview.devvit.net`,
+  per Devvit's protos), and the browser's Cache API belongs to one address. So the first open
+  after every upload (0.0.14, 0.0.15 today) downloads the whole engine and game (~11 MB) again;
+  later opens of that version are cached. The 2026-11-30 split of the engine and game caches
+  was only checked on the local server (one address) and saves nothing on Reddit. Corrected in
+  CLAUDE.md, both READMEs, `engine-files.ts` and `export-godot.mjs`. Only a smaller engine
+  makes that first open faster.
+
+- **Swap front and rear, vibration on a boost, a softer click, a quiet countdown.** *Why:* the
+  user: "add a settings options to flip front and rear controls a/d for rear right/left for
+  front wheels likewise on mobile", "add a low volume satisfying clicking noise when a button is
+  clicked", "add haptics on mobile when crashing and boosting, add settings option to toggle
+  it", "dont rev the engine during the race countdown, restore it as it was in earlier version".
+  - *Settings* (main menu) gains two switch rows, drawn like the results card's flair switch:
+    **Swap front and rear steering** (key F) and **Vibrate on a crash or boost** (key V), saved
+    in save.json's settings (`swap_axles` off, `vibration` on by default).
+  - *Swap:* `InputState` reads A / D as the rear and Left / Right as the front; the pads trade
+    over (`touch_controls.gd` `_apply_axles()`: the right pad becomes the red FRONT pad, the left
+    the gold REAR, a pad's colour following its axle); the race HUD's key legend and How to
+    Play's key caps show the swapped keys (`HudStyle.axle_key()`). Default unchanged.
+  - *Haptics:* a 30 ms buzz when a boost fires and on a boost pad, beside the wall hit's 60 ms
+    and the lost race's 180 ms; none with Vibration off (`UiFeel.buzz`). Inside a Reddit post it
+    goes through the page (`FWS.haptic`, `reddit/src/client/haptics.ts`): the Vibration API
+    where there is one (Android), else, best effort, an iPhone's haptic tick (iOS 18 ticks when
+    a switch-style checkbox flips, so a hidden one is flipped). Godot alone cannot reach an
+    iPhone's haptics.
+  - *Click:* `audio/ui_click.wav` is now a soft "tock" (a band-passed noise snap, a small
+    falling thump and a faint ring, 40 ms; it was a 1.75 kHz tone, more beep than click),
+    played at -12 dB (was -6) as the button goes down rather than on release, its pitch varied
+    a few percent.
+  - *Countdown:* the engine is silent until GO again (`engine_audio.gd` lost `idling` and
+    `blip()`, `game.gd` no longer calls them), as before 2026-11-30.
+  - Tests: `touch_test.gd` (swapped pads and keys, the legend's keys), `rules_test.gd` (silent
+    countdown, engine on at GO), `keys_test.gd` (F and V on the switches), `leaderboard_test.gd`
+    (a buzz asks the page; none with Vibration off), `haptics.test.ts` (4).
+
 - **How to Play: SKIP ALL, and never forced on a player who has finished a map.** *Why:* the
   user: "there should be skip all button for the tutorial and it should not come up if we
   completed atleast one game, remember whether the user has completed a map".

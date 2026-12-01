@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "export:godot": "node tools/export-godot.mjs",
+    "build:engine": "node tools/build-engine.mjs",
     "build": "node tools/build.mjs",
     "watch": "node tools/build.mjs --watch",
     "typecheck": "tsc -p tsconfig.client.json && tsc -p tsconfig.client-test.json && tsc -p tsconfig.server.json",

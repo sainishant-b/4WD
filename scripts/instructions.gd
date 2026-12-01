@@ -28,7 +28,8 @@ extends Control
 
 
 # One card each: [name, words, demo, pads (touch), keys]. A pad is [arm, side]
-# (side 0 = the left, FRONT pad, red; 1 = the right, REAR pad, gold); "+"
+# (side 0 = the FRONT pad, red; 1 = the REAR pad, gold: left and right unless
+# Settings swaps them, and the keys follow, `HudStyle.axle_key()`); "+"
 # between two means both at once, "/" either one. TIPS and RULES fill their own
 # rows (`_show`).
 const CARDS := [
@@ -536,7 +537,7 @@ func _caps(tokens: Array, touch: bool, fs: int) -> HBoxContainer:
 		elif touch:
 			box.add_child(HudStyle.pad_icon(t[0], fs + 26.0, Palette.POP if int(t[1]) == 0 else Palette.GOLD))
 		else:
-			box.add_child(HudStyle.cap(t, fs))
+			box.add_child(HudStyle.cap(HudStyle.axle_key(t), fs))   # Settings may swap the axles' keys
 	return box
 
 

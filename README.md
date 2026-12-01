@@ -67,12 +67,17 @@ The car accelerates by itself from GO: there is no throttle, brake, drift or rev
 | **R** | restart, when the car is stuck and the RESTART button is up |
 | **H** | hide / show the controls legend (remembered) |
 
+**Settings** (on the main menu) has **Swap front and rear steering**: A / D then steer the rear
+wheels and ← / → the front, and on a phone the pads swap sides (the red FRONT pad moves to the
+right). The legends and How to Play show the keys as set. **Vibrate on a crash or boost** turns
+the phone buzz on a wall hit, a lost race and a boost on or off (on by default).
+
 **Every button has a key too**, shown as a small key cap on the button's corner (keyboard only;
 the caps hide on touch):
 
 | Screen | Keys |
 |--------|------|
-| Main menu | **Enter** Play · **C** Casual · **L** Leaderboard · **H** How to Play · **S** Settings · **Q** Quit (desktop app) · **Esc** closes Settings |
+| Main menu | **Enter** Play · **C** Casual · **L** Leaderboard · **H** How to Play · **S** Settings · **Q** Quit (desktop app) · in Settings **F** swap front / rear, **V** vibration, **Esc** close |
 | Level screen | **1-7** race that level · **E / M / H** casual car speed · **Esc** back |
 | Today's Circuit (Reddit) | **Enter** drive · **H** How to Play · **C** Casual · **Esc** back |
 | How to Play | **Enter** / **→** next · **←** back · **S** skip all · **Esc** leave |
@@ -117,6 +122,8 @@ press reaches the car on the very next physics step.
 | **BOOST** key on either pad | one boost (like W / ↑); gold = ready, it fills back up after |
 | **II** button (top right) | pause |
 | **RESTART** button | appears under the car when it is stuck |
+
+(Settings' **Swap front and rear steering** trades the two pads over: left = rear, right = front.)
 
 The pads are true multi-touch (`scripts/touch_controls.gd`) fixed buttons: a finger presses the
 key it is on, measured from the pad's own place, so a thumb on the seam under BOOST boosts and
@@ -348,11 +355,12 @@ Other options (presets already in `export_presets.cfg`):
 `reddit/` is a [Devvit Web](https://developers.reddit.com/docs/capabilities/devvit-web/devvit_web_overview)
 app that runs the **Web export of this project inside a Reddit post**, as a daily game ("Daily
 Circuit": one track per UTC day, a per-day leaderboard and a play streak). It needs Node 22+ and
-Godot 4.7 with the Web export templates.
+Godot 4.7, plus the toolchain for fourwd's own web engine (see "A slimmer engine" below).
 
 ```bash
 cd reddit
 npm install
+npm run build:engine   # once (and after a Godot update): fourwd's slimmer web engine, see below
 npm run export:godot   # headless Godot "Web" export -> reddit/public/ (index.js/.wasm/.wasm.gz/.pck)
 npm run build          # bundle the web view scripts + the Devvit server
 npm test               # daily rules (best time, rank, streak), flair, the engine loader
@@ -401,11 +409,32 @@ second: the car and its camera are drawn between steps, and nothing else is).
   `tools/track-shapes.gd` during `npm run export:godot`) as a night circuit with a racer lapping it, the steering demo beside
   it (tyres rolling as they steer), and your best, rank and streak. Tapping Drive opens `game.html`
   expanded, and only then is the engine downloaded. The game opens on Today's Circuit.
-- **Engine download:** the export also writes `index.wasm.gz` (37.7 MB -> 9.7 MB), and
+- **A slimmer engine:** the Web preset exports with fourwd's own build of Godot 4.7's web
+  template, not Godot's download: `index.wasm` 24.4 MB instead of 37.7 (6.1 MB gzipped instead
+  of 9.7), and on a phone stand-in (CPU slowed 4x, 20 Mbps) the first open takes 13.1 s instead
+  of 15.9 and a returning player's 11.3 s instead of 13.1. `tools/build-engine.mjs` (`npm run
+  build:engine`) builds it the way Godot's official one is built (Emscripten 4.0.20,
+  `production=yes`, release, no threads), leaving out only what the game never uses: 3D, 2D
+  navigation, the advanced GUI nodes and every engine module but GDScript, FreeType, the
+  advanced text server, SVG, WebP, 2D physics, multiplayer and ENet (its `KEEP` list says why
+  each stays). Drawing, sound and physics are Godot's unchanged code, so frames and looks match
+  the official engine (checked side by side in Edge). It needs, outside the repo:
+  Godot 4.7-stable's source (`godot-4.7-stable.tar.xz` from the godot-builds release, unpacked
+  to `~/fourwd-engine/godot`, or set `FWS_GODOT_SRC`), Emscripten 4.0.20
+  (`git clone --branch 4.0.20 https://github.com/emscripten-core/emsdk ~/fourwd-engine/emsdk`,
+  then `emsdk install 4.0.20` and `emsdk activate 4.0.20`, or set `FWS_EMSDK`) and SCons
+  (`py -m pip install --user scons`). A build takes ~11 minutes on 14 cores and writes
+  `reddit/engine/web_nothreads_release.zip` (git-ignored), which `export_presets.cfg` names as
+  the Web preset's `custom_template/release`; `npm run export:godot` stops and says so if it is
+  missing. Using a node, resource or module type the build leaves out works in the editor but
+  fails in the browser: add it to `KEEP` and rebuild.
+- **Engine download:** the export also writes `index.wasm.gz` (24.4 MB -> 6.1 MB), and
   `src/client/engine-files.ts` unzips it in the browser as it arrives and keeps it in the Cache
   API, so a returning player downloads nothing. The engine and the game (`index.pck`) are cached
-  apart, each under a hash of itself, so after an update a returning player downloads only the
-  ~1 MB game, not the 10 MB engine again. While it loads, a small tyre rolls
+  apart, each under a hash of itself. On Reddit that does not carry over an update: each app
+  version is served from its own web address, with its own empty cache, so the first open after
+  every upload downloads the whole ~7 MB again and only later opens are cached. While it loads,
+  a small tyre rolls
   along the loading bar; the game then opens behind the same striped curtain it uses between
   screens (`scripts/transition.gd`). The plain `index.wasm` stays as the
   fallback for browsers without `DecompressionStream`.

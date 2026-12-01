@@ -7,9 +7,10 @@
 // of it, into public/godot-config.js; public/game.html + src/client/game.ts
 // are the replacement shell.
 //
-// The engine (index.wasm, ~38 MB) is also written gzipped as index.wasm.gz
-// (~10 MB): Devvit uploads web-view files as they are, so this is the only way
-// to be sure players download the small one. game.ts unzips it in the browser
+// The Web preset's engine is fourwd's own slimmer build (tools/build-engine.mjs;
+// this script stops if it is missing). It (index.wasm, ~24 MB) is also written
+// gzipped as index.wasm.gz (~6 MB): Devvit uploads web-view files as they are,
+// so this is the only way to be sure players download the small one. game.ts unzips it in the browser
 // and keeps it in the Cache API under ENGINE_VERSION (a hash of the build), so
 // a returning player downloads nothing. The raw index.wasm stays as the
 // fallback for browsers without DecompressionStream.
@@ -106,6 +107,20 @@ function runGodot(args, finished, graceMs = 20_000) {
   });
 }
 
+// The Web preset's release template is fourwd's own slimmer engine
+// (tools/build-engine.mjs), named in export_presets.cfg. It is a build output
+// kept out of git, so say how to make it rather than let Godot fail vaguely.
+const presets = readFileSync(join(project, 'export_presets.cfg'), 'utf8');
+const webOptions = presets.slice(presets.indexOf('name="Web"'));
+const template = /custom_template\/release="([^"]*)"/.exec(webOptions)?.[1] ?? '';
+if (template.startsWith('res://') && !existsSync(join(project, template.slice('res://'.length)))) {
+  throw new Error(
+    `The Web preset's engine ${template} is missing. Build it with \`npm run build:engine\` ` +
+      '(README "A slimmer engine"), or clear custom_template/release to export with Godot\'s own.',
+  );
+}
+console.log(`Engine: ${template || "Godot's official web template"}`);
+
 rmSync(exportDir, { recursive: true, force: true });
 mkdirSync(exportDir, { recursive: true });
 
@@ -186,8 +201,10 @@ if (/const GODOT_THREADS_ENABLED = true/.test(html)) {
 }
 // The engine gzipped (see the top of this file), and the names of the
 // browser's two caches: one for the engine (changes only with the Godot
-// version), one for the game (changes with every build), so a new build of the
-// game does not make players download the 10 MB engine again.
+// version), one for the game (changes with every build), so on one web address
+// a new build of the game does not make players download the 6 MB engine
+// again. (On Reddit each upload gets a new web address and so empty caches
+// anyway: see engine-files.ts.)
 const wasm = readFileSync(join(publicDir, 'index.wasm'));
 writeFileSync(
   join(publicDir, 'index.wasm.gz'),

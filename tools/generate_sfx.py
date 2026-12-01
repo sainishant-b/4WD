@@ -310,18 +310,30 @@ def land():
 
 
 def ui_click():
-    # A button press: a soft, short wooden tick, 0.05 s.
-    dur = 0.05
+    # A button press (2026-12-01, the user: "a low volume satisfying clicking
+    # noise"; it was a 1.75 kHz tone, more beep than click): a soft "tock" like
+    # a good keyboard key, 0.04 s. A short burst of noise rung through a
+    # band-pass (the snap), a little low thump that drops in pitch (the key
+    # bottoming out) and a faint plastic ring. UiFeel plays it quietly, as the
+    # button goes down.
+    dur = 0.04
     n = int(RATE * dur)
-    noise = _noise(6)
+    rng = random.Random(6)
+    snap_raw = [rng.uniform(-1.0, 1.0) * math.exp(-i / RATE * 700.0) for i in range(n)]
+    snap = Biquad("bandpass", 3200.0, 1.3).run(snap_raw)
     out = []
+    phase = 0.0
     for i in range(n):
         t = i / RATE
-        env = math.exp(-t * 95.0)
-        v = math.sin(2 * math.pi * 1750.0 * t) * 0.7 + math.sin(2 * math.pi * 2630.0 * t) * 0.3
-        v += noise() * 0.25 * math.exp(-t * 400.0)
-        out.append(v * env * min(1.0, t * 2000.0) * 0.32)
-    return out
+        attack = min(1.0, t / 0.0004)          # no hard edge
+        f = 150.0 + 90.0 * math.exp(-t * 120.0)   # 240 -> 150 Hz
+        phase += 2 * math.pi * f / RATE
+        thump = math.sin(phase) * math.exp(-t * 70.0)
+        ring = math.sin(2 * math.pi * 1250.0 * t) * math.exp(-t * 260.0)
+        out.append(attack * (2.2 * snap[i] + 0.55 * thump + 0.12 * ring))
+    peak = max(abs(x) for x in out) or 1.0
+    fade = int(RATE * 0.004)   # the tail fades to nothing
+    return [x / peak * 0.6 * min(1.0, (n - i) / fade) for i, x in enumerate(out)]
 
 
 def ui_whoosh():

@@ -200,6 +200,28 @@ func _run() -> void:
 	_touch(0, left, false)
 	await _frames(2)
 
+	print("swap front and rear (Settings)")
+	var swap_before: bool = bool(game.progress["settings"].get("swap_axles", false))
+	var front_colour: Color = touch_layer._pads[0].color
+	game.progress["settings"]["swap_axles"] = true   # in memory only: the save is left alone
+	await _frames(2)
+	_check("swapped: the left pad is REAR, the right one FRONT (front keeps its colour)",
+		touch_layer._pads[0].label == "REAR" and touch_layer._pads[1].label == "FRONT"
+		and touch_layer._pads[1].color == front_colour)
+	_touch(0, left + RIGHT, true)
+	await _frames(2)
+	_check("swapped: the left pad steers the rear wheels", _near(_input_state.touch_rear, 1.0)
+		and _near(_input_state.touch_front, 0), _state())
+	_touch(0, left, false)
+	_touch(1, right + LEFT, true)
+	await _frames(2)
+	_check("... and the right pad the front wheels", _near(_input_state.touch_front, -1.0)
+		and _near(_input_state.touch_rear, 0), _state())
+	_touch(1, right, false)
+	game.progress["settings"]["swap_axles"] = swap_before
+	await _frames(2)
+	_check("back as it was: the left pad is FRONT again", touch_layer._pads[0].label == "FRONT")
+
 	print("finger bookkeeping")
 	_touch(0, left + LEFT, true)
 	_touch(1, right + RIGHT, true)
@@ -352,6 +374,36 @@ func _run() -> void:
 	_mouse(Vector2(640, 600), false)
 	await _frames(2)
 	_check("a mouse click in a wide window stays in keyboard mode", not _layout.touch)
+
+	print("swap front and rear on the keyboard")
+	var held := func(code: Key, down: bool) -> void:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.physical_keycode = code
+		e.pressed = down
+		Input.parse_input_event(e)
+	var hud_style = load("res://ui/hud_style.gd")
+	game.progress["settings"]["swap_axles"] = true
+	hud_style.axles_swapped = true
+	held.call(KEY_A, true)
+	await process_frame
+	_check("swapped: A steers the rear wheels", _near(_input_state.rear_steer_input, -1.0)
+		and _near(_input_state.front_steer_input, 0.0))
+	held.call(KEY_A, false)
+	held.call(KEY_RIGHT, true)
+	await process_frame
+	_check("... and Right the front", _near(_input_state.front_steer_input, 1.0)
+		and _near(_input_state.rear_steer_input, 0.0))
+	held.call(KEY_RIGHT, false)
+	_check("the legends and How to Play show the swapped keys",
+		hud_style.axle_key("A") == "<" and hud_style.axle_key(">") == "D" and hud_style.axle_key("W") == "W")
+	game.progress["settings"]["swap_axles"] = swap_before
+	hud_style.axles_swapped = swap_before
+	held.call(KEY_D, true)
+	await process_frame
+	_check("unswapped: D steers the front wheels again", _near(_input_state.front_steer_input, 1.0))
+	held.call(KEY_D, false)
+	await process_frame
 
 	print("menus rebuild in both layouts")
 	for scene in ["MainMenu", "Instructions", "LevelSelect", "Leaderboard"]:

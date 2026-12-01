@@ -156,7 +156,14 @@ func _run() -> void:
 	print("five wall hits (ranked)")
 	game.current_level = 0
 	change_scene_to_file("res://scenes/Main.tscn")
-	await _frames(240)   # 3-2-1 countdown, then GO
+	await _frames(90)    # into the 3-2-1 countdown
+	var engine: Node = get_first_node_in_group("car").get_node("Engine")
+	var heard := func() -> bool:
+		return engine._layers.any(func(p: AudioStreamPlayer) -> bool: return p.playing)
+	_check("the engine is silent through the countdown (no revving on the lights)",
+		current_scene._state == 0 and not heard.call(), "state=%d" % current_scene._state)
+	await _frames(150)   # ... then GO
+	_check("... and starts with the race", current_scene._state == 1 and heard.call())
 	_race = current_scene
 	_car = get_first_node_in_group("car")
 	var hud = _race.get_node("HUD")

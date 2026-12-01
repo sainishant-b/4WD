@@ -8,7 +8,8 @@ extends CanvasLayer
 ## button and the best-times card sit to its left); menus have nothing there.
 ## `RESERVED_*` is how much room a screen must leave at the right edge.
 ## The race HUD shrinks it with its own readouts on a touchscreen
-## (`size_scale`, times RESERVED_* too) and sets it back to 1 when it leaves.
+## (`size_scale`, times RESERVED_* too) and sets it back to 1 when it leaves;
+## in portrait it also centres it on its top bar (`top_y`, -1 = the default).
 
 const SIZE_PORTRAIT := 40.0
 const SIZE_LANDSCAPE := 48.0
@@ -26,6 +27,15 @@ var size_scale := 1.0:
 		if is_equal_approx(value, size_scale):
 			return
 		size_scale = value
+		if _button != null:
+			_place()
+
+## The button's top edge in px, or -1 for the usual gap from the top.
+var top_y := -1.0:
+	set(value):
+		if is_equal_approx(value, top_y):
+			return
+		top_y = value
 		if _button != null:
 			_place()
 
@@ -60,8 +70,9 @@ func _place() -> void:
 	_button.anchor_bottom = 0.0
 	_button.offset_left = -edge.x - side
 	_button.offset_right = -edge.x
-	_button.offset_top = edge.y
-	_button.offset_bottom = edge.y + side
+	var top := top_y if top_y >= 0.0 else edge.y
+	_button.offset_top = top
+	_button.offset_bottom = top + side
 	_button.queue_redraw()
 
 

@@ -308,7 +308,7 @@ func _default_progress() -> Dictionary:
 	return {
 		"levels": {},
 		"settings": {"volume": 0.8, "muted": false, "name": "Player", "controls_hidden": false,
-			"casual_speed": SPEED_MEDIUM},
+			"casual_speed": SPEED_MEDIUM, "swap_axles": false, "vibration": true},
 		"seen_instructions": false,
 		"completed_map": false,   # finished a race on any map (ranked or casual)
 	}
@@ -354,7 +354,10 @@ func load_progress() -> void:
 		progress["settings"]["controls_hidden"] = bool(data["settings"].get("controls_hidden", false))
 		progress["settings"]["casual_speed"] = clampi(int(data["settings"].get("casual_speed", SPEED_MEDIUM)),
 			0, SPEED_NAMES.size() - 1)
+		progress["settings"]["swap_axles"] = bool(data["settings"].get("swap_axles", false))
+		progress["settings"]["vibration"] = bool(data["settings"].get("vibration", true))
 	casual_speed = int(progress["settings"]["casual_speed"])
+	HudStyle.axles_swapped = is_axles_swapped()
 	progress["seen_instructions"] = bool(data.get("seen_instructions", false))
 	# A level record is only ever written by a finished race (record_result,
 	# record_casual), so a save from before the flag counts any record.
@@ -600,6 +603,31 @@ func is_controls_hidden() -> bool:
 
 func set_controls_hidden(hidden: bool) -> void:
 	progress["settings"]["controls_hidden"] = hidden
+	save_progress()
+
+
+## Settings' "Swap front and rear" (2026-12-01, the user): A / D (and the left
+## pad) steer the rear wheels, Left / Right (and the right pad) the front.
+## InputState and the pads read it; HudStyle.axles_swapped mirrors it for the
+## legends and How to Play's key caps.
+func is_axles_swapped() -> bool:
+	return bool(progress["settings"].get("swap_axles", false))
+
+
+func set_axles_swapped(on: bool) -> void:
+	progress["settings"]["swap_axles"] = on
+	HudStyle.axles_swapped = on
+	save_progress()
+
+
+## Settings' "Vibration" (2026-12-01, the user): the phone buzz on a crash and
+## a boost (UiFeel.buzz). On unless the player turns it off.
+func is_vibration_on() -> bool:
+	return bool(progress["settings"].get("vibration", true))
+
+
+func set_vibration(on: bool) -> void:
+	progress["settings"]["vibration"] = on
 	save_progress()
 
 

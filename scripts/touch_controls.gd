@@ -6,6 +6,8 @@ extends CanvasLayer
 ##
 ##   LEFT pad  -> front wheels (like A / D)     RIGHT pad -> rear wheels (like <- / ->)
 ##   the BOOST key on top of either pad -> one boost (like W / Up)
+##   (Settings' "Swap front and rear" trades them over, keys and pads alike:
+##   the right pad, red and named FRONT, then steers the front wheels.)
 ##
 ## Each pad is three big keys that touch (the user, 2026-11-30: "remove the
 ## circle and make them so big that they touch each other, two buttons left
@@ -70,11 +72,13 @@ var _surface: Control
 var _enabled: bool = true
 var _mesh: ArrayMesh                                # the pads as last drawn
 var _drawn: Array = []                              # what the pads showed when last drawn
+var _swapped := false                               # the right pad steers the front wheels
 
 
 func _ready() -> void:
-	# Front axle = the car's red-orange, rear axle = hero gold (design tokens).
-	_pads = [_make_pad("FRONT", Palette.POP), _make_pad("REAR", Palette.GOLD)]
+	# Left pad, right pad: named and coloured by `_apply_axles()`.
+	_pads = [Pad.new(), Pad.new()]
+	_apply_axles()
 
 	_surface = Control.new()
 	_surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -86,11 +90,18 @@ func _ready() -> void:
 	_sync_visibility()
 
 
-func _make_pad(label: String, color: Color) -> Pad:
-	var pad := Pad.new()
-	pad.label = label
-	pad.color = color
-	return pad
+## Which axle each pad steers: the left pad the front wheels and the right pad
+## the rear, or the other way round with Settings' "Swap front and rear"
+## (2026-12-01, the user). Front = the car's red-orange, rear = hero gold
+## (design tokens), whichever side it is on.
+func _apply_axles() -> void:
+	_swapped = Game.is_axles_swapped()
+	var front := _pads[1] if _swapped else _pads[0]
+	var rear := _pads[0] if _swapped else _pads[1]
+	front.label = "FRONT"
+	front.color = Palette.POP
+	rear.label = "REAR"
+	rear.color = Palette.GOLD
 
 
 ## Off: lets go of both pads, hides them and ignores touches until on again.
@@ -211,11 +222,14 @@ func _process(_delta: float) -> void:
 	if not visible:
 		return
 	_place_pads()
+	if Game.is_axles_swapped() != _swapped:
+		_apply_axles()
 	_publish()
 	# Redraw only when what the pads show has changed (a phone has little to spare).
 	var shown := [
 		_pads[0].press, _pads[1].press, _pads[0].finger != -1, _pads[1].finger != -1,
 		_pads[0].center, _pads[1].center, snappedf(InputState.boost_charge, 0.02), InputState.boost_active,
+		_swapped,
 	]
 	if shown != _drawn:
 		_drawn = shown
@@ -224,8 +238,8 @@ func _process(_delta: float) -> void:
 
 ## Translates the keys pressed on the two pads into the car's inputs.
 func _publish() -> void:
-	InputState.touch_front = _pads[0].press.x
-	InputState.touch_rear = _pads[1].press.x
+	InputState.touch_front = (_pads[1] if _swapped else _pads[0]).press.x
+	InputState.touch_rear = (_pads[0] if _swapped else _pads[1]).press.x
 	InputState.touch_boost = _pads[0].press.y < 0.0 or _pads[1].press.y < 0.0
 
 

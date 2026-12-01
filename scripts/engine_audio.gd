@@ -15,10 +15,10 @@ extends AudioStreamPlayer
 ## speed (pulling away, a boost) it is louder, under load; losing it (a bend
 ## scrubbing speed) it backs off.
 ##
-## Through the countdown game.gd sets `idling`: the engine idles and `blip()`
-## revs it on each start light. It is silent while the race is paused
-## (`muted`, or the car's physics stopped) or over. This node plays nothing
-## itself; the loops are its child players.
+## It is silent until GO (the user, 2026-12-01: no revving through the
+## countdown, as it was before 2026-11-30), while the race is paused (`muted`)
+## and once it is over: whenever the car's physics is stopped. This node plays
+## nothing itself; the loops are its child players.
 ##
 ## Only the loops being heard play (at most two), and a player's volume and
 ## pitch are set only when they have moved noticeably (2026-11-30, the user:
@@ -32,8 +32,6 @@ const LAYER_RPMS := [1100.0, 3200.0, 5600.0, 8400.0]   # tools/generate_sfx.py E
 const IDLE_RPM := 1100.0
 const CRUISE_RPM := 7400.0    # rev 1: cruising speed
 const BOOST_RPM := 8900.0     # rev 1.5: the top of a boost
-const BLIP_REV := 0.6         # how far a start-light blip revs it
-const BLIP_FALL := 2.4        # 1/s the blip dies away
 const SILENT := 0.0005        # a loop quieter than this (linear) is stopped
 const VOLUME_STEP := 0.1      # dB a loop's volume moves before it is set again
 const PITCH_STEP := 0.002     # ... and its pitch
@@ -41,13 +39,11 @@ const PITCH_STEP := 0.002     # ... and its pitch
 @export var rise_rate: float = 4.0         # 1/s the rev follows the speed up
 @export var fall_rate: float = 0.5         # 1/s it sinks (after a boost, or a scrub)
 
-var idling := false   # the countdown: idle, rev on blip()
 var muted := false    # paused
 
 var _car: Node = null
 var _layers: Array[AudioStreamPlayer] = []
 var _rev := 0.0       # 0 = idle, 1 = cruising speed, up to 1.5 on a boost
-var _blip := 0.0
 var _load := 0.0      # -1 easing off .. 1 pulling hard
 var _last_speed := 0.0
 var _amp := 0.0       # overall level, linear (smoothed: no clicks)
@@ -71,11 +67,6 @@ func _ready() -> void:
 		_layers.append(p)
 
 
-## A rev on the throttle while idling (each start light).
-func blip() -> void:
-	_blip = 1.0
-
-
 ## The engine's rpm at a rev.
 static func rpm_at(rev: float) -> float:
 	if rev <= 1.0:
@@ -89,8 +80,6 @@ func _process(delta: float) -> void:
 	var racing: bool = _car.is_physics_processing()
 	var target := 0.0
 	var load_target := 0.0
-	var rise := rise_rate
-	var fall := fall_rate
 	if racing:
 		var speed: float = (_car.velocity as Vector2).length()
 		var cruise: float = _car.cruise_speed() if _car.has_method("cruise_speed") else _car.max_speed
@@ -100,18 +89,12 @@ func _process(delta: float) -> void:
 		_last_speed = speed
 	else:
 		_last_speed = 0.0
-		if idling:
-			_blip = maxf(_blip - BLIP_FALL * delta, 0.0)
-			target = BLIP_REV * sqrt(_blip)
-			load_target = 1.0 if _blip > 0.6 else 0.0
-			rise = 14.0   # a blip snaps up ...
-			fall = 3.0    # ... and falls back to idle
-	_rev = lerpf(_rev, target, 1.0 - exp(-(rise if target > _rev else fall) * delta))
+	_rev = lerpf(_rev, target, 1.0 - exp(-(rise_rate if target > _rev else fall_rate) * delta))
 	_load = lerpf(_load, load_target, 1.0 - exp(-6.0 * delta))
 
 	# Idle quiet, cruising loud; +3 dB pulling, -4 dB easing off.
 	var level := lerpf(-15.0, -5.0, clampf(_rev, 0.0, 1.0)) + 3.0 * maxf(_load, 0.0) - 4.0 * maxf(-_load, 0.0)
-	var on := (racing or idling) and not muted
+	var on := racing and not muted
 	_amp = lerpf(_amp, db_to_linear(level) if on else 0.0, 1.0 - exp(-14.0 * delta))
 
 	# The two loops either side of the rpm, crossfaded at equal power.

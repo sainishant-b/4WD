@@ -172,6 +172,10 @@ var _since_wall_touch: float = INF
 
 # --- Juice / FX ---
 const MAX_SKID_LINES := 60
+# Phone buzzes (UiFeel.buzz; Settings' Vibration turns them off): a wall hit
+# thuds, a boost (pressed, or a pad) is a short kick.
+const CRASH_BUZZ_MS := 60
+const BOOST_BUZZ_MS := 30
 var _shake: float = 0.0
 var _tiremarks: Node2D
 var _skid_active: bool = false
@@ -265,6 +269,7 @@ func _physics_process(delta: float) -> void:
 	_boost_held = InputState.boost
 	if press and _boost_t <= 0.0 and boost_meter >= 1.0:
 		_boost_t = boost_time
+		UiFeel.buzz(BOOST_BUZZ_MS)   # felt as it fires (2026-12-01, the user: haptics on a boost)
 	_boosting = _boost_t > 0.0
 	if _boosting:
 		_boost_t -= delta
@@ -362,7 +367,7 @@ func _move(delta: float, speed: float) -> void:
 	_fx.contact(collision.get_position(), normal, velocity)
 	if fresh:
 		_fx.crash(collision.get_position(), normal, speed)
-		UiFeel.buzz(60)   # a short buzz on a phone
+		UiFeel.buzz(CRASH_BUZZ_MS)
 	velocity = velocity.slide(normal) * collision_speed_keep
 	ang_vel *= 0.5
 	if speed > 120.0:
@@ -462,6 +467,7 @@ func hit_boost_pad(forward: Vector2) -> void:
 	_pad_t = pad_time
 	velocity += forward * pad_kick
 	_fx.boost_pad()
+	UiFeel.buzz(BOOST_BUZZ_MS)
 
 
 ## Start a fake hop (called by ramp.gd, the dormant obstacle): drop all

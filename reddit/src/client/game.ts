@@ -20,6 +20,7 @@ import { avatarPng } from './avatar-image.ts';
 import { muteWhileHidden } from './background-audio.ts';
 import { serveEngineFiles } from './engine-files.ts';
 import { capFrameRate } from './frame-cap.ts';
+import { haptic } from './haptics.ts';
 
 type GodotEngine = {
   startGame(overrides: { onProgress(current: number, total: number): void }): Promise<void>;
@@ -63,6 +64,8 @@ type Bridge = {
    * "failed". Nothing is posted unless the player confirms it there.
    */
   comment(done: (result: string) => void): void;
+  /** A phone buzz of about `ms` (a crash, a boost); see haptics.ts. */
+  haptic(ms: number): void;
 };
 
 declare global {
@@ -259,6 +262,9 @@ window.FWS = {
   },
   comment(done) {
     void openComment(done);
+  },
+  haptic(ms) {
+    haptic(ms);
   },
 };
 
