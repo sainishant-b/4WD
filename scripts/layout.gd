@@ -61,6 +61,20 @@ func _set_touch(on: bool) -> void:
 
 
 ## Logical size of the screen right now.
+## A dialog card's width (pause, results, Settings): `DIALOG_WIDTH` in
+## landscape; in portrait the view's width less `DIALOG_GUTTER` each side, at
+## least the safe content width and at most `DIALOG_WIDTH_PORTRAIT` (a tablet).
+## 2026-12-01, the user: "make the pause menu wider on all platform".
+const DIALOG_WIDTH := 520.0
+const DIALOG_WIDTH_PORTRAIT := 480.0
+const DIALOG_GUTTER := 16.0
+
+func dialog_width() -> float:
+	if not portrait:
+		return DIALOG_WIDTH
+	return clampf(view_size().x - 2.0 * DIALOG_GUTTER, PORTRAIT_CONTENT_WIDTH, DIALOG_WIDTH_PORTRAIT)
+
+
 func view_size() -> Vector2:
 	return get_tree().root.get_visible_rect().size
 

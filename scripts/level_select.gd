@@ -14,7 +14,7 @@ extends Control
 ## every map is open and shows its casual best, and a SPEED row above the cards
 ## picks the car's speed (EASY / MEDIUM / HARD; the cards then show that speed's
 ## top speed and bests). Four columns on a desktop window, two on a portrait
-## phone.
+## phone; Back sits under the grid's left edge, the two one column.
 ##
 ## `_build()` runs again when `Layout` flips, and on Reddit when the day's data
 ## arrives (it can land after the engine has started).
@@ -74,38 +74,44 @@ func _build() -> void:
 		add_child(picker)
 		top = picker.offset_bottom
 
+	# The grid with Back under its left edge, as one column in the middle
+	# (2026-12-01, the user: "align them"; Back sat alone in the screen's
+	# corner, far from the cards on a wide window or a tablet).
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.offset_top = top
-	center.offset_bottom = -72.0   # clear of Back
+	center.offset_bottom = -16.0
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
+
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 24 if narrow else 32)
+	center.add_child(column)
 
 	var grid := GridContainer.new()
 	grid.columns = 2 if narrow else mini(Game.level_count(), 4)
 	grid.add_theme_constant_override("h_separation", 16)
 	grid.add_theme_constant_override("v_separation", 16)
-	center.add_child(grid)
+	column.add_child(grid)
 
 	for i in Game.level_count():
 		grid.add_child(_make_card(i, narrow))
 
-	_add_back()
+	column.add_child(_back_button(narrow))
 
 
-func _add_back() -> void:
+## Back to the menu, as on Today's Circuit: cream, its arrow before the word.
+func _back_button(narrow: bool) -> Button:
 	var back := Button.new()
 	back.text = "Back"
 	back.theme_type_variation = "ButtonGhost"
-	back.custom_minimum_size = Vector2(160, 48)
-	back.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	back.offset_left = 24.0
-	back.offset_top = -72.0
-	back.offset_right = 184.0
-	back.offset_bottom = -24.0
+	back.icon = HudStyle.icon(HudStyle.ICON_BACK, Palette.TEXT, 20, 3.2)
+	back.custom_minimum_size = Vector2(140, 54 if narrow else 50)
+	back.add_theme_font_size_override("font_size", 16 if narrow else 18)
+	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	back.pressed.connect(func(): Game.goto_menu())
-	add_child(back)
 	UiFeel.bind_key(back, [KEY_ESCAPE])
+	return back
 
 
 ## Casual's car speed: SPEED, then EASY / MEDIUM / HARD side by side, the

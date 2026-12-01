@@ -1,10 +1,11 @@
 extends SceneTree
 # Regenerates docs/screenshots/*.png: the race HUD (start lights, a boost pad, a
 # wall-hit warning, game over, the hairpin levels, stuck with RESTART up), the screen-change curtain, a
-# NEW BEST results card, and every menu (main menu, settings,
+# NEW BEST results card, the pause card, and every menu (main menu, settings,
 # How to Play, level select, and as shown inside a Reddit post today's circuit,
 # the results card and the leaderboard), at
-# phone size (860x1520, i.e. the 430x760 layout at 2x) and desktop size.
+# phone size (860x1520, i.e. the 430x760 layout at 2x), tablet size (the menus
+# and cards at an upright iPad's 820x1180) and desktop size.
 #
 # It needs a real window to render, and a normal (even hidden) window takes the
 # keyboard focus and swallows whatever is being typed, so run it on its own
@@ -186,6 +187,9 @@ func _menus(prefix: String) -> void:
 	# A new best that also earns a better medal, filled by hand (a real finish
 	# would write the save).
 	await _race(1, 5)
+	current_scene._toggle_pause()   # the pause card
+	await _shot(prefix + "-pause")
+	current_scene._toggle_pause()
 	current_scene._touch.set_enabled(false)
 	current_scene.get_node("HUD").show_results(41.06, "gold", 41.06, 41.06, true, 1, false, 1.24, true)
 	await _frames(50)
@@ -288,6 +292,11 @@ func _run() -> void:
 	_game.casual = false
 
 	await _menus("mobile")
+
+	# ---- Tablet (an iPad held upright, 820x1180), touch ----
+	root.size = Vector2i(820, 1180)
+	await _frames(5)
+	await _menus("tablet")
 
 	# ---- Desktop, keyboard ----
 	root.size = Vector2i(1280, 720)

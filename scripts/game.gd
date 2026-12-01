@@ -35,6 +35,7 @@ enum State { COUNTDOWN, RACING, FINISHED }
 
 const STUCK_SPEED := 30.0   # px/s: slower than this counts as stuck ...
 const STUCK_TIME := 3.0     # ... for this long, and RESTART comes up
+const FOCUS_GRACE := 0.2    # s a lost focus may come back before the race pauses
 
 @onready var _cars := $Cars
 @onready var _hud := $HUD
@@ -59,6 +60,7 @@ var _last_count: int = -1
 var _wall_touches: int = 0
 var _casual: bool = false          # this race is casual (see the header)
 var _stuck_t: float = 0.0          # s the car has been crawling (see the header)
+var _focus_check_t: float = 0.0    # > 0 while a lost focus is waiting (_notification)
 
 var _laps: int = 3
 var _lap: int = 1
@@ -422,12 +424,33 @@ func _unhandled_input(event: InputEvent) -> void:
 				_toggle_pause()
 
 
-## Leaving mid-race pauses it (see the header).
+## Leaving mid-race pauses it (see the header). A lost focus waits
+## `FOCUS_GRACE` s first and is forgiven if the game has it back by then: on an
+## iPad the page's haptic tick briefly moved the focus away, and every boost
+## paused the race (2026-12-01; reddit/src/client/haptics.ts now hides that
+## from the game too). The app going to the background pauses at once.
 func _notification(what: int) -> void:
 	match what:
-		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
-			if Game.auto_pause and _state == State.RACING and not _paused and not Net.is_multiplayer:
-				_toggle_pause()
+		NOTIFICATION_APPLICATION_PAUSED:
+			_auto_pause()
+		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+			if _focus_check_t <= 0.0:
+				_focus_check_t = FOCUS_GRACE
+				_check_focus_later()
+		NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN:
+			_focus_check_t = 0.0
+
+
+func _check_focus_later() -> void:
+	await get_tree().create_timer(FOCUS_GRACE, true, false, true).timeout
+	if _focus_check_t > 0.0 and is_inside_tree():   # no focus back since (a FOCUS_IN clears it)
+		_focus_check_t = 0.0
+		_auto_pause()
+
+
+func _auto_pause() -> void:
+	if Game.auto_pause and _state == State.RACING and not _paused and not Net.is_multiplayer:
+		_toggle_pause()
 
 
 func _toggle_pause() -> void:

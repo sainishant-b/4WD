@@ -85,7 +85,6 @@ const UNSEEN := 0.01              # alpha of what waits for GO: drawn, but not s
 const Speedometer := preload("res://scripts/speedometer.gd")
 const Minimap := preload("res://scripts/minimap.gd")
 
-const MODAL_WIDTH := 440.0
 const LIGHTS_SIZE := Vector2(184, 62)   # the start lights' bar
 const LAMP_R := 17.0
 const LAMP_GAP := 52.0
@@ -424,16 +423,20 @@ func _layout() -> void:
 	_s = 1.0
 	_boost_bar.queue_redraw()
 
+	# The dialogs (pause, results): wide, and on a phone nearly the whole width
+	# (2026-12-01, the user: "make the pause menu wider on all platform"; this
+	# had slipped into _exit_tree() on 2026-11-27, so the cards had only been
+	# as wide as their buttons' words).
+	var width := Layout.dialog_width()
+	for panel in _modal_panels:
+		panel.custom_minimum_size.x = width
+	if _best_sticker.visible:
+		_place_sticker.call_deferred()   # the card moved
+
 
 func _exit_tree() -> void:
 	MuteButton.size_scale = 1.0   # other screens keep the full-size button
 	MuteButton.top_y = -1.0
-
-	var narrow := Layout.portrait
-	for panel in _modal_panels:
-		panel.custom_minimum_size.x = Layout.PORTRAIT_CONTENT_WIDTH if narrow else MODAL_WIDTH
-	if _best_sticker.visible:
-		_place_sticker.call_deferred()   # the card moved
 
 
 ## Desktop / wide window: lap + wall hits top-left, the timer top-centre. With
@@ -1122,21 +1125,17 @@ func _build_pause_overlay(parent: Control) -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(title)
 
-	UiFeel.bind_key(_add_action_button(vb, "Resume", "resume"), [KEY_ESCAPE], [KEY_P])   # gold primary
-	UiFeel.bind_key(_add_action_button(vb, "Restart", "retry", "ButtonSecondary"), [KEY_R])
-	UiFeel.bind_key(_add_action_button(vb, "Menu", "menu", "ButtonGhost"), [KEY_M])
+	# Three big buttons with room between them (2026-12-01, the user: the card
+	# wider, and everything aligned), the volume under them.
+	vb.add_theme_constant_override("separation", 16)
+	for spec in [["Resume", "resume", "", [KEY_ESCAPE], [KEY_P]], ["Restart", "retry", "ButtonSecondary", [KEY_R], []],
+			["Menu", "menu", "ButtonGhost", [KEY_M], []]]:
+		var b := _add_action_button(vb, spec[0], spec[1], spec[2])   # Resume: the gold primary
+		b.custom_minimum_size.y = 56
+		b.add_theme_font_size_override("font_size", 22)
+		UiFeel.bind_key(b, spec[3], spec[4])
 
-	var vol_label := Label.new()
-	vol_label.text = "Volume"
-	vb.add_child(vol_label)
-	var slider := HSlider.new()
-	slider.min_value = 0.0
-	slider.max_value = 1.0
-	slider.step = 0.01
-	slider.value = Game.get_volume()
-	slider.custom_minimum_size = Vector2(0, 36)
-	slider.value_changed.connect(func(v): Game.set_volume(v))
-	vb.add_child(slider)
+	vb.add_child(HudStyle.labelled_slider("Volume", Game.get_volume(), func(v): Game.set_volume(v)))
 
 
 func _add_action_button(parent: Node, text: String, action: String, variation := "") -> Button:

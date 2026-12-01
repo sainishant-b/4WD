@@ -313,19 +313,30 @@ func _run() -> void:
 	_touch(0, Vector2.ZERO, false)
 
 	print("leaving mid-race")
-	race.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	var grace := int(ceil(race.FOCUS_GRACE * 60.0)) + 3   # frames at --fixed-fps 60
+	race.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	await _frames(2)
+	_check("the app going to the background pauses it at once", race._paused and hud._pause_overlay.visible)
+	hud.ui_action.emit("resume")
+	await _frames(2)
+	race.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	await _frames(grace)
 	_check("switching to another app mid-race pauses it", race._paused and hud._pause_overlay.visible)
 	hud.ui_action.emit("resume")
 	await _frames(2)
 	race.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
-	await _frames(2)
+	await _frames(grace)
 	_check("... and so does the game's window losing focus (a web page's blur)", race._paused)
 	hud.ui_action.emit("resume")
 	await _frames(2)
+	race.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)   # an iPad's haptic tick, say
+	await _frames(2)
+	race.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	await _frames(grace)
+	_check("a focus blip that comes straight back does not pause it", not race._paused)
 	game.auto_pause = false
 	race.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	await _frames(2)
+	await _frames(grace)
 	_check("with Game.auto_pause off it races on", not race._paused)
 	game.auto_pause = true
 

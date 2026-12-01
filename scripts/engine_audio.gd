@@ -26,10 +26,14 @@ extends AudioStreamPlayer
 ## position to the page hundreds of times a second and each change is a call
 ## into the browser's audio. On the web the loops loop seamlessly only because
 ## reddit/tools/export-godot.mjs patches Godot's sample looping
-## (`LOOP_NATIVELY`; 2026-12-01, the user: it broke "every second").
+## (`LOOP_NATIVELY`; 2026-12-01, the user: it broke "every second"). The
+## loops are exactly 0.5 s, the same at every cycle, with no hiss, and stored
+## uncompressed (their .import `compress/mode=0`), so they join cleanly at any
+## audio rate (2026-12-01, the user on an iPad: it still ticked "per second
+## and also randomly", and an "air noise"; see tools/generate_sfx.py).
 
-const LAYER_RPMS := [1100.0, 3200.0, 5600.0, 8400.0]   # tools/generate_sfx.py ENGINE_RPMS
-const IDLE_RPM := 1100.0
+const LAYER_RPMS := [1200.0, 3600.0, 6000.0, 8400.0]   # tools/generate_sfx.py ENGINE_RPMS
+const IDLE_RPM := 1200.0
 const CRUISE_RPM := 7400.0    # rev 1: cruising speed
 const BOOST_RPM := 8900.0     # rev 1.5: the top of a boost
 const SILENT := 0.0005        # a loop quieter than this (linear) is stopped

@@ -29,16 +29,50 @@ class FakeElement {
   }
 }
 
+/** A stand-in for the game's canvas: has focus until something takes it. */
+class FakeCanvas {
+  focusCalls = 0;
+  focus(): void {
+    this.focusCalls += 1;
+    doc.activeElement = this;
+  }
+}
+
+let doc: { activeElement: unknown };
+
 function fakePage(vibrate?: (ms: number) => boolean, withBody = true) {
   const body = new FakeElement('body');
-  const page = {
-    navigator: vibrate ? { vibrate } : {},
-    document: {
-      body: withBody ? body : null,
-      createElement: (tag: string) => new FakeElement(tag),
+  const canvas = new FakeCanvas();
+  /** Focus listeners on the window, and which are live when a click happens. */
+  const listening = new Set<string>();
+  const heldDuringClick: string[][] = [];
+  const document = {
+    body: withBody ? body : null,
+    activeElement: canvas as unknown,
+    createElement: (tag: string) => {
+      const element = new FakeElement(tag);
+      if (tag === 'label') {
+        // Like Safari: clicking the label focuses its switch.
+        element.click = () => {
+          element.clicks += 1;
+          heldDuringClick.push([...listening].sort());
+          document.activeElement = element.children[0];
+        };
+      }
+      return element;
     },
   };
-  return { page: page as unknown as HapticPage, body };
+  doc = document;
+  const window = {
+    addEventListener: (name: string, _fn: unknown, capture: boolean) => {
+      if (capture) listening.add(name);
+    },
+    removeEventListener: (name: string, _fn: unknown, capture: boolean) => {
+      if (capture) listening.delete(name);
+    },
+  };
+  const page = { navigator: vibrate ? { vibrate } : {}, document, window };
+  return { page: page as unknown as HapticPage, body, canvas, listening, heldDuringClick, document };
 }
 
 test('a phone with the Vibration API vibrates for the given time', () => {
@@ -81,4 +115,14 @@ test('without the Vibration API (iPhone) a hidden switch is flipped, made only o
 test('a page with no body yet does nothing', () => {
   const { page } = fakePage(undefined, false);
   assert.doesNotThrow(() => haptic(60, page));
+});
+
+test("flipping the switch hands the focus straight back and the game hears none of it", () => {
+  const { page, canvas, listening, heldDuringClick, document } = fakePage();
+  haptic(60, page);
+  assert.deepEqual(heldDuringClick, [['blur', 'focus', 'focusin', 'focusout']],
+    'focus events are held back at the window while the switch flips');
+  assert.equal(listening.size, 0, 'and let through again afterwards');
+  assert.equal(document.activeElement, canvas, 'the canvas has the focus again');
+  assert.equal(canvas.focusCalls, 1);
 });

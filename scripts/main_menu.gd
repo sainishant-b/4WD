@@ -133,7 +133,7 @@ func _build_settings_overlay() -> void:
 
 	var panel := PanelContainer.new()
 	panel.theme_type_variation = "PanelModal"
-	panel.custom_minimum_size = Vector2(Layout.PORTRAIT_CONTENT_WIDTH if Layout.portrait else 420.0, 0)
+	panel.custom_minimum_size = Vector2(Layout.dialog_width(), 0)   # as wide as the race's dialogs
 	center.add_child(panel)
 
 	var vb := VBoxContainer.new()
@@ -147,20 +147,7 @@ func _build_settings_overlay() -> void:
 	HudStyle.style_sticker(heading, Palette.GOLD)
 	vb.add_child(heading)
 
-	var label := Label.new()
-	label.text = "Master volume"
-	label.add_theme_font_size_override("font_size", 18)
-	label.add_theme_color_override("font_color", Palette.TEXT_MUTED)
-	vb.add_child(label)
-
-	var slider := HSlider.new()
-	slider.min_value = 0.0
-	slider.max_value = 1.0
-	slider.step = 0.01
-	slider.value = Game.get_volume()
-	slider.custom_minimum_size = Vector2(0, 36)
-	slider.value_changed.connect(func(v): Game.set_volume(v))
-	vb.add_child(slider)
+	vb.add_child(HudStyle.labelled_slider("Volume", Game.get_volume(), func(v): Game.set_volume(v)))
 
 	# On / off settings (2026-12-01, the user): which keys and pad steer which
 	# axle, and the phone buzz on a crash or a boost.

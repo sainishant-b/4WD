@@ -38,14 +38,26 @@ def sawtooth(t, f):
 # racing V8 instead: every cylinder's firing is a short pressure pulse, with
 # the slightly uneven timing and strength of a real crankshaft (the burble),
 # rung through the exhaust pipe (resonant filters and a pipe echo), with
-# combustion roar (noise in bursts on each firing), a little gear whine and
+# combustion roar (noise in bursts on each firing; gone since 2026-12-01, see
+# below), a little gear whine and
 # soft saturation. Made at four steady speeds (ENGINE_RPMS); the game plays
 # all four and crossfades by rev (engine_audio.gd), so no loop is pitched far
 # from the speed it was made at (one clip pitched over the whole range sounds
 # like a chipmunk at the top). Each loop is a whole number of engine cycles,
 # and its filters run over it three times so their state wraps: it loops
 # without a click.
-ENGINE_RPMS = [1100, 3200, 5600, 8400]   # keep in step with engine_audio.gd LAYER_RPMS
+#
+# 2026-12-01, the user (on an iPad): the engine ticked "per second and also
+# randomly", with an "air noise" that "is not needed". So: no combustion roar
+# (filtered noise: the hiss) and no random wobble in the firings (in a 1 s
+# loop the same wobble came round every second); every engine cycle is the
+# same, the burble is the cylinders' fixed spread. And each loop lasts exactly
+# LOOP_SECONDS, a whole number of samples at 44.1 and 48 kHz alike: a web page
+# plays it at the device's rate (48 kHz on iPads), and a loop that came out a
+# fraction of a sample short there jumped at the join every time round. The
+# rpms are multiples of 240 so whole engine cycles fill it.
+LOOP_SECONDS = 0.5
+ENGINE_RPMS = [1200, 3600, 6000, 8400]   # keep in step with engine_audio.gd LAYER_RPMS
 ENGINE_CYLINDERS = 8
 # Per cylinder: timing offset (degrees of crank) and strength.
 ENGINE_SPREAD = [(0, 1.0), (7, 0.86), (-5, 1.08), (3, 0.92), (-6, 1.04), (4, 0.9), (-3, 1.1), (5, 0.95)]
@@ -82,12 +94,12 @@ class Biquad:
         return out
 
 
-def engine_layer(rpm, seed):
-    """One seamless loop of the engine held at `rpm` (about 1 s)."""
+def engine_layer(rpm):
+    """One seamless loop of the engine held at `rpm` (LOOP_SECONDS long)."""
     cycle = 120.0 / rpm                       # one 720-degree engine cycle (4-stroke)
-    cycles = max(1, round(1.0 / cycle))
-    n = round(cycles * cycle * RATE)
-    rng = random.Random(seed)
+    cycles = round(LOOP_SECONDS / cycle)
+    n = round(LOOP_SECONDS * RATE)
+    assert abs(cycles * cycle - LOOP_SECONDS) < 1e-9, "rpm must fit whole cycles in the loop"
     k = rpm / 8400.0                          # 0..1 across the range
 
     # Firing pulses: a fast rise and a decay, shorter and sharper at high rpm.
@@ -97,25 +109,16 @@ def engine_layer(rpm, seed):
         t = i / RATE / tau
         shape.append(t * math.exp(1.0 - t))
     pulses = [0.0] * n
-    roar_env = [0.0] * n
     for c in range(cycles):
         for j, (offset, strength) in enumerate(ENGINE_SPREAD):
             angle = j * 720.0 / ENGINE_CYLINDERS + offset * (1.0 - 0.6 * k)
-            at = (c + angle / 720.0) * cycle * RATE + rng.uniform(-0.4, 0.4) * (1.0 - k) * 0.0004 * RATE
-            amp = strength * rng.uniform(0.9, 1.1)
+            at = (c + angle / 720.0) * cycle * RATE
             start = int(at)
+            frac = at - start
+            # Split between two samples so every cycle lands exactly alike.
             for i, s in enumerate(shape):
-                idx = (start + i) % n
-                pulses[idx] += amp * s
-                roar_env[idx] += amp * s
-
-    # Combustion roar: noise that bursts with each firing.
-    noise_lp = Biquad("lowpass", 2600.0 + 2400.0 * k, 0.7)
-    noise = [rng.uniform(-1.0, 1.0) for _ in range(n)]
-    roar = noise_lp.run(noise * 3)[n:2 * n]
-    roar = [r * (0.25 + 0.75 * min(1.0, e)) for r, e in zip(roar, roar_env)]
-    roar_rms = math.sqrt(sum(r * r for r in roar) / n) or 1.0
-    roar = [r / roar_rms for r in roar]
+                pulses[(start + i) % n] += strength * s * (1.0 - frac)
+                pulses[(start + i + 1) % n] += strength * s * frac
 
     # Through the exhaust: body (low-pass), pipe resonances, and the pipe's echo.
     body = Biquad("lowpass", 700.0 + 900.0 * k, 0.8)
@@ -138,7 +141,7 @@ def engine_layer(rpm, seed):
     out = []
     peak = max(abs(x) for x in mix) or 1.0
     for i in range(n):
-        v = mix[i] / peak + (0.035 + 0.035 * k) * roar[i]
+        v = mix[i] / peak
         v += (0.015 + 0.03 * k) * math.sin(2 * math.pi * whine_cycles * i / n)
         out.append(math.tanh(1.8 * v))
     # Off the top (an exhaust is dull next to a synth) and below 35 Hz, then
@@ -152,7 +155,7 @@ def engine_layer(rpm, seed):
 
 
 def engine():
-    return [engine_layer(rpm, 11 + i) for i, rpm in enumerate(ENGINE_RPMS)]
+    return [engine_layer(rpm) for rpm in ENGINE_RPMS]
 
 
 def ding():

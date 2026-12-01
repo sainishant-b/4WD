@@ -480,5 +480,6 @@ The handling is a **sim-ish slip-angle (bicycle) model** in `scripts/car.gd`. Se
 Speed bleeds in corners naturally (no artificial cap). Per-level top speed and acceleration come
 from the `LEVELS` table in `scripts/game_data.gd` (they override the Car's defaults at the start
 of each race). Regenerate the sound effects any time with `python tools/generate_sfx.py`. The
-engine is a modelled racing V8 made at four rpms (`audio/engine_0..3.wav`); `engine_audio.gd`
-crossfades them as the car speeds up, louder pulling away, and revs it on the start lights.
+engine is a modelled racing V8 made at four rpms (`audio/engine_0..3.wav`, seamless 0.5 s loops,
+no hiss); `engine_audio.gd` crossfades them as the car speeds up, louder pulling away, silent
+until GO.

@@ -4,6 +4,32 @@ Running history of major changes. Newest on top. See `CLAUDE.md` for when to add
 
 ## 2026-12-01
 
+- **iPad fixes, a cleaner engine sound, a wider pause card and aligned screens.** *Why:* the
+  user, testing on an iPad: "the boost button brings up pause menu instead of boost", "the rev
+  noise also has some ticking per second and also randomly", "background air noise ... is not
+  needed", "make the pause menu wider on all platform", and "examine all the UI elements and
+  polish them align them".
+  - *Boost paused the race:* an iPad has no Vibration API, so the buzz flips a hidden switch
+    for its haptic tick, and Safari moved the page's focus to it; Godot took the canvas's blur
+    as the player leaving. `reddit/src/client/haptics.ts` now holds the focus events back at
+    the window while it flips and hands the focus straight back, and `game.gd` waits
+    `FOCUS_GRACE` (0.2 s) before a lost focus pauses (the app going to the background still
+    pauses at once). `haptics.test.ts` and `touch_test.gd` check both.
+  - *Engine:* no combustion roar (the hiss) and no random wobble in the firings (a 1 s loop
+    repeated it every second); every cycle alike, loops exactly 0.5 s (whole samples at 44.1
+    and 48 kHz: the web build plays them at the device's rate, and a loop a fraction of a sample
+    short jumped at the join), rpms 1200 / 3600 / 6000 / 8400, stored uncompressed (QOA's start
+    of stream blurs a loop's first samples). `tools/generate_sfx.py`, `engine_audio.gd`.
+  - *Dialogs:* their width was being set in `hud.gd`'s `_exit_tree()` (it slipped there on
+    2026-11-27), so the pause and results cards were only as wide as their buttons. Now
+    `Layout.dialog_width()` (520 px in landscape; in portrait the view less 16 px a side, 398
+    to 480) sizes the pause, results and Settings cards alike. The pause card's buttons are
+    bigger with more room between them, and the volume slider (pause and Settings,
+    `HudStyle.labelled_slider()`) has a proper raised knob instead of Godot's faint dot.
+  - *Level grids:* Back sits under the grid's left edge, not alone in the screen's corner.
+  - `tests/capture_screens.gd` also shoots the pause card and an upright iPad's size (820 x
+    1180); `docs/screenshots/` regenerated.
+
 - **Ranked races show the time difference at each checkpoint against your last run.** *Why:*
   the user: "add the checkpoint time difference in the leaderboard play too compared to our
   last run". Only casual's 2nd and 3rd laps had it (against the race's best lap); a ranked race

@@ -8,17 +8,27 @@
 // (`<input type="checkbox" switch>`) flips, so there a hidden one is flipped
 // instead. That is best effort: older iOS, or a web view that does not pass
 // it on, stays still. Desktop browsers have neither and do nothing.
+//
+// Flipping the switch moves the page's focus to it, which blurs the game's
+// canvas; Godot takes that as the player leaving and the race paused itself on
+// every boost (2026-12-01, the user, on an iPad: "the boost button brings up
+// pause menu instead of boost"). So while the switch flips, the page's focus
+// and blur events are held back from the game (stopped on their way down, at
+// the window), and the focus goes straight back where it was.
 
 /** What haptic() needs from the page: the navigator and somewhere to put the switch. */
 export type HapticPage = {
   navigator: { vibrate?: (pattern: number) => boolean };
-  document: Pick<Document, 'createElement' | 'body'>;
+  document: Pick<Document, 'createElement' | 'body' | 'activeElement'>;
+  window: Pick<Window, 'addEventListener' | 'removeEventListener'>;
 };
+
+const FOCUS_EVENTS = ['blur', 'focus', 'focusout', 'focusin'] as const;
 
 const switches = new WeakMap<object, HTMLLabelElement>();
 
 /** A buzz of about `ms` milliseconds, where the phone allows one. */
-export function haptic(ms: number, page: HapticPage = { navigator, document }): void {
+export function haptic(ms: number, page: HapticPage = { navigator, document, window }): void {
   const vibrate = page.navigator.vibrate;
   if (typeof vibrate === 'function') {
     try {
@@ -28,7 +38,23 @@ export function haptic(ms: number, page: HapticPage = { navigator, document }): 
     }
     return;
   }
-  iosSwitchOf(page)?.click();
+  const toggle = iosSwitchOf(page);
+  if (toggle) flipQuietly(page, toggle);
+}
+
+/** Clicks the switch without the game hearing the focus move there and back. */
+function flipQuietly(page: HapticPage, toggle: HTMLLabelElement): void {
+  const focused = page.document.activeElement as HTMLElement | null;
+  const holdBack = (event: Event): void => event.stopImmediatePropagation();
+  for (const name of FOCUS_EVENTS) page.window.addEventListener(name, holdBack, true);
+  try {
+    toggle.click();
+    if (focused && focused !== page.document.activeElement && typeof focused.focus === 'function') {
+      focused.focus({ preventScroll: true });
+    }
+  } finally {
+    for (const name of FOCUS_EVENTS) page.window.removeEventListener(name, holdBack, true);
+  }
 }
 
 /** The hidden switch (made once per page) whose flip iOS answers with a tick. */

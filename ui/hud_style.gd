@@ -177,6 +177,50 @@ static func icon(path_d: String, color: Color, px: int = 24, stroke: float = 3.0
 	return tex
 
 
+## A setting's slider under its name (the pause card's and Settings' volume):
+## the theme's gold track, a raised cream knob in an INK ring (Godot's own knob
+## was a faint white dot), the name small and muted above it.
+static func labelled_slider(text: String, value: float, on_change: Callable) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 18)
+	label.add_theme_color_override("font_color", Palette.TEXT_MUTED)
+	box.add_child(label)
+	var slider := HSlider.new()
+	slider.min_value = 0.0
+	slider.max_value = 1.0
+	slider.step = 0.01
+	slider.value = value
+	slider.custom_minimum_size = Vector2(0, 32)
+	slider.add_theme_icon_override("grabber", knob(Palette.SURFACE))
+	slider.add_theme_icon_override("grabber_highlight", knob(Palette.SURFACE_RAISED))
+	slider.value_changed.connect(on_change)
+	box.add_child(slider)
+	return box
+
+
+## A slider's knob: a cream disc in an INK ring with a hard lip, drawn from SVG
+## at 3x and shown at `KNOB` px, so it stays sharp on a phone's screen.
+const KNOB := 28
+static func knob(fill: Color) -> Texture2D:
+	var key := "knob|%s" % fill.to_html()
+	if _icons.has(key):
+		return _icons[key]
+	var svg := ('<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28">'
+		+ '<circle cx="14" cy="15.5" r="12" fill="#%s"/>'
+		+ '<circle cx="14" cy="13" r="12" fill="#%s"/>'
+		+ '<circle cx="14" cy="13" r="9" fill="#%s"/></svg>') % [
+			Palette.INK.to_html(false), Palette.INK.to_html(false), fill.to_html(false)]
+	var img := Image.new()
+	img.load_svg_from_string(svg, 3.0)
+	var tex := ImageTexture.create_from_image(img)
+	tex.set_size_override(Vector2i(KNOB, KNOB))
+	_icons[key] = tex
+	return tex
+
+
 ## A chequered strip, two rows of squares under an INK rule, along the bottom
 ## edge of `screen` (Today's Circuit).
 static func add_chequer(screen: Control) -> void:
