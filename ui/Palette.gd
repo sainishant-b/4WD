@@ -67,6 +67,8 @@ const ROAD          := Color("2b3163")   # asphalt
 const ROAD_EDGE     := Color("20254d")   # the darker strip beside each wall
 const ROAD_CROWN    := Color("353c72")   # the lifted middle of the road
 const LAMP          := Color("ffd98a")   # warm light pools from the track lamps
+const SMOKE         := Color(0.78, 0.82, 0.95, 0.32)  # tyre smoke on a slide (car_fx.gd), fading out
+const DUST          := Color(0.85, 0.88, 1.0, 0.45)   # the dust ring on landing (car_fx.gd), fading out
 
 # ---- HUD scrims (dim the race behind a dialog) ----
 const HUD_SCRIM         := Color(0.039, 0.078, 0.247, 0.72) # BLACK at 72%

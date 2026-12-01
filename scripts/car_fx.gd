@@ -84,7 +84,7 @@ func _ready() -> void:
 	_smoke.scale_amount_min = 0.12
 	_smoke.scale_amount_max = 0.2
 	_smoke.scale_amount_curve = _curve(0.6, 1.8)
-	_smoke.color_ramp = _ramp([Color(0.78, 0.82, 0.95, 0.32), Color(0.78, 0.82, 0.95, 0.0)], [0.0, 1.0])
+	_smoke.color_ramp = _ramp([Palette.SMOKE, Color(Palette.SMOKE, 0.0)], [0.0, 1.0])
 
 	_ring = _particles(26, 0.55, true, HudStyle.glow(), false)
 	_ring.spread = 180.0
@@ -94,7 +94,7 @@ func _ready() -> void:
 	_ring.damping_max = 340.0
 	_ring.scale_amount_min = 0.14
 	_ring.scale_amount_max = 0.24
-	_ring.color_ramp = _ramp([Color(0.85, 0.88, 1.0, 0.45), Color(0.85, 0.88, 1.0, 0.0)], [0.0, 1.0])
+	_ring.color_ramp = _ramp([Palette.DUST, Color(Palette.DUST, 0.0)], [0.0, 1.0])
 
 	for x in [-8.0, 8.0]:
 		var t := Line2D.new()
@@ -199,13 +199,28 @@ func _play(sound: String, pitch := 1.0) -> void:
 		p.play()
 
 
+## Moves a world-space emitter to `point` at once. With the project's physics
+## interpolation on, Godot's CPUParticles2D in global coords always emits from
+## a blend of its last two physics-step positions (cpu_particles_2d.cpp,
+## `interpolated_follow`, whatever the node's own interpolation mode), so a
+## burst moved to a new wall hit came out at the PREVIOUS hit's spot and along
+## the line between the two (2026-12-01, the user: sparks "in a different place
+## as well"). Resetting makes both of those positions the new one.
+func _jump_to(p: CPUParticles2D, point: Vector2) -> void:
+	p.global_position = point
+	p.reset_physics_interpolation()
+
+
 ## The car is touching a wall this step, at `point` (world) with the wall's `normal`.
 func contact(point: Vector2, normal: Vector2, velocity: Vector2) -> void:
 	_since_contact = 0.0
 	var along := velocity.slide(normal)
 	if along.length() < 40.0:
 		return   # leaning on the wall, not scraping along it
-	_sparks.global_position = point
+	if _sparks.emitting:
+		_sparks.global_position = point   # scraping on: glide along the wall
+	else:
+		_jump_to(_sparks, point)          # a new scrape, maybe far from the last
 	_sparks.direction = (along.normalized() + normal * 0.7).normalized()
 	_sparks.emitting = true
 	var scrape: AudioStreamPlayer = _sfx["scrape"]
@@ -217,7 +232,7 @@ func contact(point: Vector2, normal: Vector2, velocity: Vector2) -> void:
 ## A counted wall hit: the big burst.
 func crash(point: Vector2, normal: Vector2, speed: float) -> void:
 	for p in [_burst, _bits]:
-		p.global_position = point
+		_jump_to(p, point)
 		p.direction = normal
 		p.restart()
 	_play("crash", randf_range(0.9, 1.1) * lerpf(1.1, 0.9, clampf(speed / 500.0, 0.0, 1.0)))
@@ -232,7 +247,7 @@ func launch() -> void:
 
 
 func land() -> void:
-	_ring.global_position = car.global_position
+	_jump_to(_ring, car.global_position)
 	_ring.restart()
 	_play("land", randf_range(0.95, 1.05))
 

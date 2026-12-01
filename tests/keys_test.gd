@@ -177,6 +177,25 @@ func _run() -> void:
 	_check("Pause: R Restart, M Menu, Esc Resume", _actions == ["retry", "menu", "resume"], str(_actions))
 	hud.show_pause(false)
 	_actions.clear()
+
+	# The corner speaker (MuteButton) sits above every dialog, so U reaches it
+	# with or without one open. Its toggle is swapped for a recorder: a real
+	# flip would write the save.
+	var mute_button: Button = root.get_node("/root/MuteButton")._button
+	var mutes := [0]
+	for c in mute_button.pressed.get_connections():
+		mute_button.pressed.disconnect(c["callable"])
+	mute_button.pressed.connect(func() -> void: mutes[0] += 1)
+	_check("the mute button shows U on its cap", _cap_shown(mute_button)
+		and mute_button.get_meta(&"ui_keys", [])[0] == KEY_U)
+	await _key(KEY_U)
+	_check("U presses the mute button in a race", mutes[0] == 1, str(mutes[0]))
+	hud.show_pause(true)
+	await _key(KEY_U)
+	_check("U still mutes with the pause menu open (and presses nothing on it)",
+		mutes[0] == 2 and _actions.is_empty(), "%d %s" % [mutes[0], _actions])
+	hud.show_pause(false)
+	_actions.clear()
 	hud.show_results(60.0, "gold", 60.0, 60.0, true, 1)
 	for k in [KEY_ENTER, KEY_N, KEY_R, KEY_M]:
 		await _key(k)

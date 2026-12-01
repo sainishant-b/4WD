@@ -311,9 +311,10 @@ continue and everything else"): `UiFeel.bind_key(button, keys, alt_keys)` presse
 click and sticks a small key cap on its top-right corner (hidden on touch). Conventions: Enter =
 the gold primary (Play, DRIVE, Next, Leaderboard, NEXT card), Esc = back / close / resume, R =
 retry / restart / refresh, M = menu, a letter for the rest (C Casual, L Leaderboard, H How to
-Play, S Settings, Q Quit, E / M / H speeds), 1-7 levels, Left / Right boards (the
-leaderboard's real < > buttons, `bind_key(..., show_cap = false)`) and cards. A
-dialog (`UiFeel.MODAL_GROUP`: Pause, Results, Settings) shadows the keys behind it. R mid-race
+Play, S Settings, Q Quit, E / M / H speeds, U the mute button on every screen), 1-7 levels,
+Left / Right boards (the leaderboard's real < > buttons, `bind_key(..., show_cap = false)`)
+and cards. A dialog (`UiFeel.MODAL_GROUP`: Pause, Results, Settings) shadows the keys behind
+it, except a button in `UiFeel.ANYWHERE_GROUP` (the mute button, drawn above them). R mid-race
 works only on the pause menu or a stuck car (R sits next to D). Reddit's acting-as-the-player
 buttons (SHARE, COMMENT, JOIN, LOG IN, flair) take no key, only a click. Give any new button a
 key, and run `tests/keys_test.gd` after touching one.
@@ -467,7 +468,11 @@ under the car (both removed that day); don't add readouts to the start.
   between steps. Everything that moves in `_process` (menus, HUD, tweens, the car's Look, Fx
   and shadow) must stay off (`car.gd` `_unsmoothed()` for children it adds), or it lags a step.
   Teleporting the car mid-race needs `reset_physics_interpolation()`. `tests/smooth_test.gd`
-  guards it.
+  guards it. **A world-space `CPUParticles2D` (`local_coords` off) is smoothed whatever its own
+  mode**: with the project setting on, Godot emits it from a blend of its last two physics-step
+  positions. So moving one to a new spot (a spark burst at a new wall hit) needs
+  `reset_physics_interpolation()` after it, or it fires at the old spot (2026-12-01, the user:
+  sparks "in a different place as well"; `car_fx.gd` `_jump_to()`).
   On Reddit the page caps the device pixel ratio the engine sees at 2 (`game.ts`
   `MAX_PIXEL_RATIO`).
 - **Never redraw polygons every frame** (2026-11-26, the user: low frame rate on desktop). Each

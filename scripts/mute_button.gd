@@ -1,7 +1,8 @@
 extends CanvasLayer
 ## Autoload "MuteButton": a small speaker button in the top-right corner of
 ## EVERY screen (menus, the race, and over the pause / results cards). One tap
-## silences all sound; the choice is saved with the other settings.
+## silences all sound; the choice is saved with the other settings. Key U
+## (`UiFeel.ANYWHERE_GROUP`: it works with a dialog open too).
 ##
 ## It lives in its own high layer so it survives scene changes and sits above
 ## each screen's own UI. The race HUD leaves the corner free for it (the pause
@@ -51,6 +52,10 @@ func _ready() -> void:
 	_button.draw.connect(_draw_icon)
 	_button.pressed.connect(_toggle)
 	add_child(_button)
+	# U (mUte; M is Menu), on every screen and over every dialog, as the button
+	# is. Deferred: UiFeel comes after this autoload.
+	_button.add_to_group(UiFeel.ANYWHERE_GROUP)
+	UiFeel.bind_key.call_deferred(_button, [KEY_U])
 	Layout.changed.connect(_place)
 	_place()
 

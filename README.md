@@ -85,6 +85,7 @@ the caps hide on touch):
 | Pause | **Esc** (or **P**) resume · **R** restart · **M** menu |
 | Results | **Enter** next level (on Reddit: leaderboard) · **R** retry · **M** menu |
 | Game over | **Enter** or **R** retry · **M** menu |
+| Every screen | **U** sound on / off (the speaker in the top-right corner; works with a menu open too) |
 
 R mid-race only restarts from the pause menu or a stuck car, so a stray press can't throw a run
 away. Reddit's SHARE / COMMENT / JOIN, log-in and flair buttons have no key: they act as you on

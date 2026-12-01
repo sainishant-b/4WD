@@ -16,7 +16,8 @@ extends Node
 ##     small key cap stuck on the button's top-right corner shows the key; the
 ##     caps hide on touch. Only buttons that can be seen and pressed take keys,
 ##     and while a dialog is open (a Control in `MODAL_GROUP`, e.g. Pause,
-##     Results, Settings) only the buttons inside it. Keys are read in
+##     Results, Settings) only the buttons inside it, and the ones in
+##     `ANYWHERE_GROUP` (the mute button, which sits above them). Keys are read in
 ##     `_shortcut_input`, before the screens' own `_unhandled_input` (Esc / P
 ##     pausing a race), and never while the curtain is moving or with Ctrl /
 ##     Alt / Cmd held (browser shortcuts).
@@ -30,6 +31,7 @@ const INTRO_MAX_STEPS := 10 # later buttons all start by then
 const INTRO_TIME := 0.24
 const KEY_GROUP := &"ui_key"      # buttons given a key by bind_key()
 const MODAL_GROUP := &"ui_modal"  # dialogs: while one is open only its buttons take keys
+const ANYWHERE_GROUP := &"ui_key_anywhere"  # ... and these, drawn above every dialog (the mute button)
 const KEY_CAP_FONT := 13
 const KEY_CAP_INSET := 8.0        # px from the button's right edge to its key cap
 const SOUNDS := {
@@ -194,7 +196,7 @@ func _live_buttons() -> Array[BaseButton]:
 	for button: BaseButton in get_tree().get_nodes_in_group(KEY_GROUP):
 		if button.disabled or not button.is_visible_in_tree() or button.is_queued_for_deletion():
 			continue
-		if top != null and not top.is_ancestor_of(button):
+		if top != null and not top.is_ancestor_of(button) and not button.is_in_group(ANYWHERE_GROUP):
 			continue
 		live.append(button)
 	return live

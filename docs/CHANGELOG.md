@@ -4,6 +4,21 @@ Running history of major changes. Newest on top. See `CLAUDE.md` for when to add
 
 ## 2026-12-01
 
+- **Wall-hit sparks fire only where the car hit; U mutes; smoke colours in the palette.**
+  *Why:* the user, in casual: sparks flew "in a different place as well as on the place where
+  i hit". Since physics interpolation went on (2026-11-30), Godot 4.7 emits a world-space
+  `CPUParticles2D` from a blend of its last two physics-step positions, whatever the node's
+  own mode (`cpu_particles_2d.cpp`, `interpolated_follow`). The crash burst, moved to the new
+  hit, came out at the previous hit's spot and along the line between the two. `car_fx.gd`
+  `_jump_to()` now resets the emitter's interpolation when it moves to a new spot (a burst,
+  a new scrape, the dormant landing ring); a scrape that carries on still glides along the
+  wall. Checked on a real render: before, the burst drew at the old spot; after, nothing lit
+  away from the new hit. From the audit the same day (the user asked for 2 and 3): the
+  corner mute button gets key **U** (M is Menu), and it works with a dialog open, as the
+  button sits above them (`UiFeel.ANYWHERE_GROUP`; `keys_test.gd` covers both); tyre smoke
+  and the landing ring take their colours from `Palette.SMOKE` / `Palette.DUST`, the same
+  values as before.
+
 - **On a computer, Reddit's "Mobile" frame: a "pick Desktop" tip, and keyboard controls stay.**
   *Why:* the user: "is it possible to force the game opening in desktop mode", since Reddit on
   a computer opens the expanded game in a phone-shaped frame with a Mobile / Desktop /
