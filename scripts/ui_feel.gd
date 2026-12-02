@@ -203,6 +203,8 @@ func _live_buttons() -> Array[BaseButton]:
 
 
 static func _matches(event: InputEventKey, keys: Array) -> bool:
+	if not InputState.is_real_key(event):
+		return false   # a volume or media key, whatever key it arrives as
 	for key: int in keys:
 		if event.keycode == key:
 			return true

@@ -12,7 +12,8 @@
 // themselves come gzipped and cached through engine-files.ts.
 // background-audio.ts silences the game while the page is hidden (the phone's
 // home button), which the engine alone does not; frame-cap.ts keeps a phone's
-// 120 Hz screen from asking the engine for 120 frames a second.
+// 120 Hz screen from asking the engine for 120 frames a second; key-filter.ts
+// keeps a tablet's volume buttons (and other media keys) from steering the car.
 
 import { showLoginPrompt, showShareSheet } from '@devvit/web/client';
 import type { CommentPreview, CommentResponse, InitResponse } from '../shared/api.ts';
@@ -22,6 +23,7 @@ import { serveEngineFiles } from './engine-files.ts';
 import { capFrameRate } from './frame-cap.ts';
 import { watchFrameTip } from './frame-tip.ts';
 import { haptic } from './haptics.ts';
+import { filterGameKeys } from './key-filter.ts';
 
 type GodotEngine = {
   startGame(overrides: { onProgress(current: number, total: number): void }): Promise<void>;
@@ -426,6 +428,7 @@ function capPixelRatio(max: number): void {
 
 capPixelRatio(MAX_PIXEL_RATIO);
 muteWhileHidden(window, document); // before the engine makes its AudioContext
+filterGameKeys(window); // volume and media keys never reach the engine (key-filter.ts)
 // Phones and tablets (a finger, not a mouse): no more than ~110 frames a
 // second, so a 120 Hz screen draws an even 60 (frame-cap.ts). Desktops keep
 // every refresh: they draw a race in a few milliseconds.

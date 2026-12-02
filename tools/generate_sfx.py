@@ -29,6 +29,12 @@ def write_wav(name, samples):
     print("wrote", path, "(%.2fs)" % (len(samples) / RATE))
 
 
+def with_pre_roll(loop):
+    """A seamless loop with its last PRE_ROLL seconds in front (see PRE_ROLL)."""
+    n = round(PRE_ROLL * RATE)
+    return loop[-n:] + loop
+
+
 def sawtooth(t, f):
     return 2.0 * (t * f - math.floor(0.5 + t * f))
 
@@ -56,7 +62,20 @@ def sawtooth(t, f):
 # plays it at the device's rate (48 kHz on iPads), and a loop that came out a
 # fraction of a sample short there jumped at the join every time round. The
 # rpms are multiples of 240 so whole engine cycles fill it.
+#
+# 2026-12-02, the user: still "static clicking" while it revs. Recorded off a
+# web page, every loop dropped to zero for its first few samples each time
+# round: a web build turns each WAV into the browser's audio by running it
+# through Godot's own resampler (audio_driver_web.cpp register_sample), which
+# starts from silence, so the first ~4 samples come out wrong, and the loop
+# repeated them. So a looping sound is written with PRE_ROLL seconds of its own
+# end in front (`with_pre_roll`), and the game loops from there to the end
+# (engine_audio.gd and car_fx.gd set `loop_begin`; reddit/tools/export-godot.mjs
+# makes the browser honour it): the bad samples fall in the lead-in, played
+# once at the start, from silence. 10 ms is a whole number of samples at 44.1
+# and 48 kHz too.
 LOOP_SECONDS = 0.5
+PRE_ROLL = 0.01   # keep in step with engine_audio.gd and car_fx.gd PRE_ROLL
 ENGINE_RPMS = [1200, 3600, 6000, 8400]   # keep in step with engine_audio.gd LAYER_RPMS
 ENGINE_CYLINDERS = 8
 # Per cylinder: timing offset (degrees of crank) and strength.
@@ -386,14 +405,14 @@ def best():
 
 if __name__ == "__main__":
     for i, layer in enumerate(engine()):
-        write_wav("engine_%d.wav" % i, layer)
+        write_wav("engine_%d.wav" % i, with_pre_roll(layer))
     write_wav("checkpoint.wav", ding())
     write_wav("finish.wav", fanfare())
     write_wav("beep.wav", beep())
     write_wav("go.wav", go_tone())
     write_wav("boost.wav", boost())
     write_wav("crash.wav", crash())
-    write_wav("scrape.wav", scrape())
+    write_wav("scrape.wav", with_pre_roll(scrape()))
     write_wav("jump.wav", jump())
     write_wav("land.wav", land())
     write_wav("ui_click.wav", ui_click())

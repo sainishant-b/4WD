@@ -418,7 +418,7 @@ func _set_active(idx: int) -> void:
 ## Esc / P pause the race. The overlays' own keys (Resume, Restart, Next, the
 ## stuck car's RESTART, ...) are the HUD buttons', read first by UiFeel.
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo:
+	if event is InputEventKey and event.pressed and not event.echo and InputState.is_real_key(event):
 		if event.physical_keycode == KEY_ESCAPE or event.physical_keycode == KEY_P:
 			if _state == State.RACING or _paused:
 				_toggle_pause()

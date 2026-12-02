@@ -22,6 +22,7 @@ const TRAIL_POINTS := 16
 const SPEED_LINES := 18
 const SCRAPE_DB := -12.0      # the grinding loop's volume
 const STOP_FADE := 1.0        # s it fades over once the car stops mid-scrape
+const PRE_ROLL := 0.01        # s of lead-in before its loop (tools/generate_sfx.py PRE_ROLL)
 
 var car: CharacterBody2D
 
@@ -127,8 +128,10 @@ func _ready() -> void:
 		var player := AudioStreamPlayer.new()
 		var stream: Resource = load("res://audio/%s.wav" % spec[0])
 		if stream is AudioStreamWAV and spec[0] == "scrape":
+			# Loops past its lead-in, as the engine's do (engine_audio.gd PRE_ROLL).
 			stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			stream.loop_end = int(stream.get_length() * stream.mix_rate)
+			stream.loop_begin = roundi(PRE_ROLL * stream.mix_rate)
+			stream.loop_end = roundi(stream.get_length() * stream.mix_rate)
 		player.stream = stream
 		player.volume_db = spec[1]
 		add_child(player)

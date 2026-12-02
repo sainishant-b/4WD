@@ -46,7 +46,9 @@ extends CanvasLayer
 ## buttons take keys while open): Pause = Esc Resume (P too), R Restart,
 ## M Menu; Results = Enter Next (or Leaderboard on Reddit; N / L too), R Retry
 ## (Enter too when there is no Next, as after a game over), M Menu; R the
-## RESTART under a stuck car. Reddit's opt-in and social buttons take no key:
+## restart chip in the top-right corner (every device, any time in the race;
+## left of the touch pause chip) and the RESTART under a stuck car, both
+## "retry". Reddit's opt-in and social buttons take no key:
 ## they act as the player, so only a click on them counts.
 ##
 ## The results card: a medal disc on ribbons poking out of its top edge, the
@@ -130,6 +132,7 @@ var _results_card: Control       # the results card itself (the sticker sits on 
 var _best_sticker: Control
 var _arrow: Polygon2D
 var _pause_button: Button
+var _restart_button: Button   # every device: restart without the pause menu
 var _pause_bar: StyleBoxFlat
 
 var _modal_panels: Array[PanelContainer] = []
@@ -311,6 +314,20 @@ func _ready() -> void:
 	_pause_button.pressed.connect(func(): ui_action.emit("pause"))
 	root.add_child(_pause_button)
 
+	# Restart at any moment, on every device (2026-12-02, the user: "a button to
+	# restart without clicking escape during the race"): the same chip, left of
+	# pause, with the results card's retry arrow; R on a keyboard.
+	_restart_button = Button.new()
+	_restart_button.focus_mode = Control.FOCUS_NONE
+	_restart_button.tooltip_text = "Restart the race"
+	_restart_button.add_theme_stylebox_override("normal", HudStyle.panel(12))
+	_restart_button.add_theme_stylebox_override("hover", HudStyle.panel(12))
+	_restart_button.add_theme_stylebox_override("pressed", HudStyle.panel(12, true))
+	_restart_button.draw.connect(_draw_restart_icon)
+	_restart_button.pressed.connect(func(): ui_action.emit("retry"))
+	root.add_child(_restart_button)
+	UiFeel.bind_key(_restart_button, [KEY_R])
+
 	# Stuck: the car drives itself and can't reverse, so game.gd brings this up
 	# under the car when it has crawled for a while.
 	_stuck_box = VBoxContainer.new()
@@ -411,9 +428,13 @@ func _layout() -> void:
 		var top := PORTRAIT_BAR_MIDDLE * TOUCH_SCALE / bs - 20.0 if touch else 19.0
 		MuteButton.top_y = top * bs
 		_box(_pause_button, 1.0, 0.0, -(MuteButton.RESERVED_PORTRAIT + 40.0), top, 40, 40)
+		# Restart left of pause (6 px apart, as pause and mute), or in pause's
+		# place when there is none (a keyboard pauses with Esc).
+		_box(_restart_button, 1.0, 0.0, -(MuteButton.RESERVED_PORTRAIT + (86.0 if touch else 40.0)), top, 40, 40)
 	else:
 		MuteButton.top_y = -1.0
 		_box(_pause_button, 1.0, 0.0, -(MuteButton.RESERVED_LANDSCAPE + 48.0), 12, 48, 48)
+		_box(_restart_button, 1.0, 0.0, -(MuteButton.RESERVED_LANDSCAPE + (104.0 if touch else 48.0)), 12, 48, 48)
 	_font(_warn_label, 26 if Layout.portrait else 32)
 	_box(_stuck_box, 0.5, 0.5, -130, 34, 260, 110)   # just under the car
 	_font(_stuck_label, 20)
@@ -556,6 +577,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo or key.physical_keycode != KEY_H or Layout.touch:
 		return
+	if not InputState.is_real_key(key):
+		return
 	Game.set_controls_hidden(not Game.is_controls_hidden())
 	_layout()
 	get_viewport().set_input_as_handled()
@@ -631,6 +654,18 @@ func _draw_pause_icon() -> void:
 	for side in [-1.0, 1.0]:
 		var centre: Vector2 = s * 0.5 + Vector2(side * bar.x * 0.95, 0.0)
 		_pause_button.draw_style_box(_pause_bar, Rect2(centre - bar * 0.5, bar))
+
+
+## The retry arrow (HudStyle.ICON_RETRY's shape: a 24-grid circle open at the
+## top-left, its arrowhead there), drawn as lines so it stays sharp at any scale.
+func _draw_restart_icon() -> void:
+	var c := _restart_button.size * 0.5
+	var k := _restart_button.size.x / 40.0 * 0.95   # one unit of the 24 grid
+	var w := 2.6 * _restart_button.size.x / 40.0
+	_restart_button.draw_arc(c, 8.0 * k, PI, -0.75 * PI, 40, Palette.TEXT, w, true)
+	_restart_button.draw_polyline(PackedVector2Array([
+		c + Vector2(-8, -8) * k, c + Vector2(-8, -4) * k, c + Vector2(-4, -4) * k,
+	]), Palette.TEXT, w, true)
 
 
 # --- Live HUD --------------------------------------------------------------

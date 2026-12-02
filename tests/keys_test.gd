@@ -50,6 +50,22 @@ func _key(code: Key, ctrl := false) -> void:
 	await _frames(6)
 
 
+## One key event: `physical` is the place on the keyboard it claims, `code` the
+## key it is (a volume key can claim A's place).
+func _fake_key(physical: Key, code: Key, pressed: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = physical
+	e.keycode = code
+	e.pressed = pressed
+	Input.parse_input_event(e)
+	await _frames(3)
+
+
+## A click on `button` (its `pressed` signal, as a mouse release sends it).
+func _click(button: BaseButton) -> void:
+	button.pressed.emit()
+
+
 func _on(scene: String) -> bool:
 	return current_scene != null and current_scene.scene_file_path.ends_with(scene + ".tscn")
 
@@ -149,8 +165,48 @@ func _run() -> void:
 		await process_frame
 		if race._state == race.State.RACING:
 			break
+	var restart_chip: Button = race._hud._restart_button
+	_check("the restart chip shows in the race, with R on its cap",
+		restart_chip.is_visible_in_tree() and _cap_shown(restart_chip)
+		and restart_chip.get_meta(&"ui_keys", [])[0] == KEY_R)
+
+	# Volume and media keys can arrive as a steering key's place on the
+	# keyboard (a web build read an iPad's volume buttons as A; a laptop's
+	# media keys can carry a letter's scan code). Their own key gives them away.
+	var input_state = root.get_node("/root/InputState")
+	await _fake_key(KEY_A, KEY_VOLUMEUP, true)
+	_check("a volume key arriving as A steers nothing", input_state.front_steer_input == 0.0,
+		str(input_state.front_steer_input))
+	await _fake_key(KEY_A, KEY_VOLUMEUP, false)
+	await _fake_key(KEY_LEFT, KEY_VOLUMEDOWN, true)
+	await _fake_key(KEY_W, KEY_MEDIAPLAY, true)
+	_check("nor as Left (rear) or W (boost)", input_state.rear_steer_input == 0.0 and not input_state.boost,
+		"%s %s" % [input_state.rear_steer_input, input_state.boost])
+	await _fake_key(KEY_LEFT, KEY_VOLUMEDOWN, false)
+	await _fake_key(KEY_W, KEY_MEDIAPLAY, false)
+	await _fake_key(KEY_P, KEY_MEDIANEXT, true)
+	await _fake_key(KEY_P, KEY_MEDIANEXT, false)
+	await _fake_key(KEY_R, KEY_VOLUMEMUTE, true)
+	await _fake_key(KEY_R, KEY_VOLUMEMUTE, false)
+	_check("a media key arriving as P or R pauses or restarts nothing", current_scene == race and not race._paused)
+	await _fake_key(KEY_A, KEY_A, true)
+	_check("a real A still steers the front wheels", input_state.front_steer_input == -1.0,
+		str(input_state.front_steer_input))
+	await _fake_key(KEY_A, KEY_A, false)
+	await _fake_key(KEY_A, KEY_VOLUMEUP, true)
+	await _fake_key(KEY_A, KEY_A, true)
+	_check("a real A pressed while a volume key holds A's place still counts",
+		input_state.front_steer_input == -1.0, str(input_state.front_steer_input))
+	await _fake_key(KEY_A, KEY_A, false)
+	await _fake_key(KEY_A, KEY_VOLUMEUP, false)
+
 	await _key(KEY_R)
-	_check("R mid-race (not stuck) restarts nothing", current_scene == race and not race._paused)
+	_check("R mid-race presses the restart chip: a new race", _on("Main") and current_scene != race, _scene())
+	race = current_scene
+	for i in 400:
+		await process_frame
+		if race._state == race.State.RACING:
+			break
 	await _key(KEY_ESCAPE)
 	_check("Esc pauses", race._paused and race._hud._pause_overlay.visible)
 	await _key(KEY_ENTER)
@@ -221,7 +277,10 @@ func _run() -> void:
 	hud.show_stuck(false)
 	_actions.clear()
 	await _key(KEY_R)
-	_check("not stuck: R does nothing", _actions.is_empty(), str(_actions))
+	_check("not stuck: R presses the restart chip", _actions == ["retry"], str(_actions))
+	_actions.clear()
+	_click(hud._restart_button)
+	_check("a click on the restart chip restarts", _actions == ["retry"], str(_actions))
 
 	game.progress["seen_instructions"] = seen_before
 	change_scene_to_file("res://scenes/MainMenu.tscn")

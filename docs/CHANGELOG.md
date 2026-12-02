@@ -4,6 +4,37 @@ Running history of major changes. Newest on top. See `CLAUDE.md` for when to add
 
 ## 2026-12-02
 
+- **The engine's clicking found and gone; a restart button in the race; volume buttons no
+  longer steer.** *Why:* the user: "the static clicking noises is still not fixed", "there
+  should be a button to restart without clicking escape during the race", and "the car is
+  turning using my volume buttons ... make sure only the assigned key perform actions on all
+  platforms".
+  - *Clicking:* recorded off the web build (Edge, its real audio output while the car revved),
+    the engine jumped at every turn of its loops: 92 clicks in 14 s, every 0.25-0.5 s. A web
+    build turns each WAV into the browser's buffer by running it through Godot's own resampler
+    (`audio_driver_web.cpp` `register_sample`), whose history starts as silence, so the first ~4
+    samples of every buffer come out near zero (the engine's wave was at -0.08 to -0.35 there),
+    and Web Audio's loop replayed them every time round. Looping sounds (the engine's four
+    loops, the wall scrape) now start with 10 ms of their own end (`tools/generate_sfx.py`
+    `PRE_ROLL`, `with_pre_roll`), the game loops them from `loop_begin` past it
+    (`engine_audio.gd`, `car_fx.gd`), and `export-godot.mjs`'s `LOOP_NATIVELY` patch gives Web
+    Audio that loop (`loopStart` / `loopEnd`). Recorded again: no clicks left but the crashes'
+    and other sounds' own. The volume glide (below) stays: it was right, just not the cause.
+  - *Restart:* a cream chip with the retry arrow beside the pause chip (`hud.gd`
+    `_restart_button`), on every device and at any time in the race, and **R** presses it (R
+    mid-race did nothing before, so a stray press beside D could not throw a run away; the user
+    asked for a quick restart). On a keyboard it sits where touch has its pause chip.
+  - *Volume buttons:* Godot's web build names an unknown key's place on the keyboard after the
+    first letter of the key's name (`dom_keys.inc`), so a tablet's volume buttons
+    ("AudioVolumeUp") were the A key: front wheels left. And a key press took an iPad out of
+    touch mode. Now the page holds volume, media and code-less named keys back from the engine
+    (`reddit/src/client/key-filter.ts`, capture listeners; the device still changes its
+    volume), and the game ignores any key event whose own key is a volume / media / browser /
+    launch key (`InputState.is_real_key`): steering and boost (`_fake` keeps the place such a
+    key holds down up), pause, H, every button's key (UiFeel) and the touch-mode switch
+    (Layout). That also covers a laptop's media keys arriving with a letter's scan code on
+    Windows. `tests/keys_test.gd` feeds such keys; `key-filter.test.ts` checks the page.
+
 - **No more clicking over the engine on the web, and the crash grinding stops.** *Why:* the
   user: "static clicking noise with the car engine noise, why is that happening", and "after the
   crash the car still makes noise indefinetly, make stop after a sec".

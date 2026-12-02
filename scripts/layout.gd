@@ -53,8 +53,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch and not touch:
 		_set_touch(true)
-	elif event is InputEventKey and event.pressed and touch:
-		_set_touch(false)
+	elif event is InputEventKey and event.pressed and touch and InputState.is_real_key(event):
+		_set_touch(false)   # a tablet's volume buttons are no keyboard
 
 
 func _set_touch(on: bool) -> void:

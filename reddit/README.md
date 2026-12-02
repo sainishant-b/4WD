@@ -25,7 +25,7 @@ the week's championship, and keep your streak going.
 | Rear wheels | right pad, press left / right | **← / →** |
 | Accelerate | automatic: the car drives itself | automatic |
 | Boost (one burst, then it refills) | the BOOST key on top of either pad | **W** or **↑** |
-| Restart when stuck | the RESTART button under the car | **R** |
+| Restart | the round-arrow button at the top (or RESTART under a stuck car) | **R** |
 | Pause | **II** button | **Esc** |
 | Hide the controls legend | | **H** |
 | Menus, results, pause | tap the buttons | each button's key, shown on its corner: **Enter** drive / next, **R** retry, **M** menu, **Esc** back |

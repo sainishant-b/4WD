@@ -64,7 +64,7 @@ The car accelerates by itself from GO: there is no throttle, brake, drift or rev
 | **← / →** | steer **rear** wheels |
 | **W** or **↑** | boost: one burst a press, then the meter refills (~5 s) |
 | **Esc / P** | pause (Resume / Restart / Menu) |
-| **R** | restart, when the car is stuck and the RESTART button is up |
+| **R** | restart the race (the round-arrow button in the top-right corner) |
 | **H** | hide / show the controls legend (remembered) |
 
 **Settings** (on the main menu) has **Swap front and rear steering**: A / D then steer the rear
@@ -87,8 +87,9 @@ the caps hide on touch):
 | Game over | **Enter** or **R** retry · **M** menu |
 | Every screen | **U** sound on / off (the speaker in the top-right corner; works with a menu open too) |
 
-R mid-race only restarts from the pause menu or a stuck car, so a stray press can't throw a run
-away. Reddit's SHARE / COMMENT / JOIN, log-in and flair buttons have no key: they act as you on
+Mid-race, **R** (or a click on the round-arrow button left of the speaker) restarts at once.
+Volume and media keys never act as game keys, even when they arrive looking like one (a tablet's
+volume buttons once steered the car on the web). Reddit's SHARE / COMMENT / JOIN, log-in and flair buttons have no key: they act as you on
 Reddit, so they only take a click.
 
 Restart and "next level" are on the pause and results screens. During a keyboard race the same
@@ -155,8 +156,9 @@ the window is resized across the two.
 - **Boost:** press **W** or **↑** (or a pad's BOOST key) on a straight: one burst past your
   normal top speed that empties the meter, which refills in about 5 s, and the camera pulls out
   as you surge.
-- **Stuck?** With no reverse, a car pinned against a wall for 3 s gets a **RESTART** button
-  under it (**R** on a keyboard).
+- **Restart** any time from the round-arrow button in the top-right corner (**R** on a
+  keyboard). **Stuck?** With no reverse, a car pinned against a wall for 3 s also gets a
+  **RESTART** button under it.
 
 ## Track, levels & progression
 

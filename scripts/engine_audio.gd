@@ -30,9 +30,14 @@ extends AudioStreamPlayer
 ## loops are exactly 0.5 s, the same at every cycle, with no hiss, and stored
 ## uncompressed (their .import `compress/mode=0`), so they join cleanly at any
 ## audio rate (2026-12-01, the user on an iPad: it still ticked "per second
-## and also randomly", and an "air noise"; see tools/generate_sfx.py).
+## and also randomly", and an "air noise"; see tools/generate_sfx.py). Each
+## file starts with `PRE_ROLL` s of its loop's end, played once, and loops from
+## `loop_begin` past it: a web build makes every first few samples of a sound
+## wrong, and a loop from the very start repeated them every time round, a
+## click (2026-12-02, the user: still "static clicking" while revving).
 
 const LAYER_RPMS := [1200.0, 3600.0, 6000.0, 8400.0]   # tools/generate_sfx.py ENGINE_RPMS
+const PRE_ROLL := 0.01        # s; tools/generate_sfx.py PRE_ROLL
 const IDLE_RPM := 1200.0
 const CRUISE_RPM := 7400.0    # rev 1: cruising speed
 const BOOST_RPM := 8900.0     # rev 1.5: the top of a boost
@@ -61,8 +66,8 @@ func _ready() -> void:
 			_layers.clear()
 			return   # stays silent without its loops
 		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		s.loop_begin = 0
-		s.loop_end = int(s.get_length() * s.mix_rate)
+		s.loop_begin = roundi(PRE_ROLL * s.mix_rate)
+		s.loop_end = roundi(s.get_length() * s.mix_rate)
 		var p := AudioStreamPlayer.new()
 		p.stream = s
 		p.bus = bus

@@ -31,7 +31,8 @@ entry. When in doubt, add one — short is fine.
 ## Layout
 
 - **Autoloads**: `Game` (`scripts/game_data.gd`) — level table, progress/save, medals, volume,
-  scene navigation; `InputState` (`scripts/input_state.gd`) — merges keyboard + touch;
+  scene navigation; `InputState` (`scripts/input_state.gd`) — merges keyboard + touch (real
+  keys only: `is_real_key`);
   `Palette` (`ui/Palette.gd`) — design-system color tokens for procedural drawing; `Layout`
   (`scripts/layout.gd`) — picks the logical canvas from the window's shape (landscape 1280x720,
   portrait 430x760) and exposes `portrait` / `touch` + a `changed` signal; `Net`
@@ -133,7 +134,11 @@ entry. When in doubt, add one — short is fine.
   and 48 kHz alike** (`LOOP_SECONDS` 0.5; rpms multiples of 240) and the same every time round
   (no noise, no random wobble), and its `.import` keeps `compress/mode=0`: the web build
   resamples it to the device's rate, and the user heard ticks "per second and also randomly"
-  and an "air noise" on an iPad (2026-12-01). `tools/preview_track.py` renders the track
+  and an "air noise" on an iPad (2026-12-01). **A looping sound starts with `PRE_ROLL` (10 ms)
+  of its own end** (`with_pre_roll`) and loops from `loop_begin` past it to its last sample
+  (`engine_audio.gd`, `car_fx.gd`): a web build's copy of every sound has its first ~4 samples
+  wrong (Godot's resampler starts from silence), and a loop from the start replayed them, a
+  click each time round (2026-12-02, the user: "static clicking" still). `tools/preview_track.py` renders the track
   shape to a PNG (no editor needed). `tools/` is `.gdignore`d.
 - **Daily circuits** (2026-11-27, the user: a new track every day, "seven different difficulty
   levels ... in increasing order, no repeats"): `tools/daily_tracks.gd` generates them ahead of
@@ -171,10 +176,13 @@ entry. When in doubt, add one — short is fine.
   starve it); the export stops if the worklet's code changes. It also patches Godot's
   `index.js` (`LOOP_NATIVELY`) so a looping sample loops on Web Audio's own `loop`: Godot's web
   build restarted it from the main thread's "ended" event, a gap each time round (2026-12-01,
-  the user: the engine broke "every second"; its loops are ~1 s), and (`GLIDE`) so a sound's
-  volume glides to a new level over ~12 ms: Godot's web build jumped the browser's gain at once,
-  and the engine, whose volume moves nearly every frame while revving, crackled with it
-  (2026-12-02, the user: "static clicking noise"). The engine is cached
+  the user: the engine broke "every second"; its loops are ~1 s), from the sound's
+  `loop_begin` to its end (`loopStart` / `loopEnd`; the lead-in above), and (`GLIDE`) so a sound's
+  volume glides to a new level over ~12 ms: Godot's web build jumped the browser's gain at once
+  (2026-12-02). To hear what the web build really plays, record its output in Edge (CDP,
+  `--mute-audio`, a ScriptProcessor tapped beside the destination) and look for jumps in the
+  wave's second difference: that is how the lead-in bug was found. The page also keeps
+  volume and media keys from the engine (`src/client/key-filter.ts`). The engine is cached
   under a hash of the engine alone (`ENGINE_VERSION`) and `index.pck` under a hash of the game
   (`GAME_VERSION`) (2026-11-30, the user: "the loading time has increased by a lot"). **That
   split saves nothing on Reddit:** Reddit serves each app version from its own web address
@@ -310,7 +318,7 @@ entry. When in doubt, add one — short is fine.
 mobile "so the leaderboard is actually fair"): no throttle, brake, drift or reverse on any
 device. Keyboard and pads match key for arm; never give one device a control the other lacks.
 Desktop: **A/D** front wheels · **←/→** rear wheels · **W** or **↑** boost (one burst a press) ·
-**Esc/P** pause · **R** restart when stuck · **H** hide/show the race HUD's controls legend
+**Esc/P** pause · **R** restart (the HUD's restart chip; also the RESTART under a stuck car) · **H** hide/show the race HUD's controls legend
 (saved). **Every button has a key** (2026-11-29, the user: keys for the menus, "restart,
 continue and everything else"): `UiFeel.bind_key(button, keys, alt_keys)` presses it like a
 click and sticks a small key cap on its top-right corner (hidden on touch). Conventions: Enter =
@@ -320,7 +328,13 @@ Play, S Settings, Q Quit, E / M / H speeds, U the mute button on every screen), 
 Left / Right boards (the leaderboard's real < > buttons, `bind_key(..., show_cap = false)`)
 and cards. A dialog (`UiFeel.MODAL_GROUP`: Pause, Results, Settings) shadows the keys behind
 it, except a button in `UiFeel.ANYWHERE_GROUP` (the mute button, drawn above them). R mid-race
-works only on the pause menu or a stuck car (R sits next to D). Reddit's acting-as-the-player
+presses the HUD's restart chip (2026-12-02, the user: "a button to restart without clicking
+escape during the race"; until then R did nothing mid-race but on the pause menu or a stuck
+car). **Only a real key acts** (2026-12-02, the user: "the car is turning using my volume
+buttons ... make sure only the assigned key perform actions on all platforms"): a key event
+whose own key is a volume / media / browser / launch key does nothing, whatever place on the
+keyboard it claims (`InputState.is_real_key`; Godot's web build read "AudioVolumeUp" as the A
+key). Check it in any new key handler. Reddit's acting-as-the-player
 buttons (SHARE, COMMENT, JOIN, LOG IN, flair) take no key, only a click. Give any new button a
 key, and run `tests/keys_test.gd` after touching one.
 Wide keyboard HUD: mini map bottom-left, legend bottom-right; touch layouts keep the mini map
@@ -334,7 +348,7 @@ washed red for FRONT / gold for REAR, the one to press lit); keep it looking lik
 `touch_controls.gd`'s pads.
 Touch (phones, incl. the Reddit web view): two thumb pads — **left** = front wheels, **right**
 = rear wheels (press the left/right keys) · the **BOOST** key on top of either pad = boost · **II**
-button = pause · the RESTART button when stuck. This scheme is the user's own design; don't
+button = pause · the round-arrow chip beside it = restart (the RESTART button under a stuck car too). This scheme is the user's own design; don't
 change it without asking. **Settings' "Swap front and rear steering"** (2026-12-01, the user;
 off by default, `Game.is_axles_swapped()`, saved as `swap_axles`) trades the axles over on
 every device at once: A / D steer the rear and Left / Right the front (`InputState`), the
@@ -443,7 +457,7 @@ under the car (both removed that day); don't add readouts to the start.
   On touch the race HUD is drawn at `hud.gd` `TOUCH_SCALE` (0.72 since 2026-12-01, the user: "only a bit" bigger; 0.65 from 2026-11-29, 0.8 before;
   the user wanted more of the track in view beside the big pads, then the timer, map and
   speedometer smaller still), no text under `MIN_FONT`; buttons, the mute button and banners use
-  `TOUCH_BUTTON_SCALE` (0.82; in portrait the pause and mute buttons are centred on the top bar, `MuteButton.top_y`). Place readouts in `_layout_*()` with `_box()` / `_span()` /
+  `TOUCH_BUTTON_SCALE` (0.82; in portrait the restart, pause and mute buttons are centred on the top bar, `MuteButton.top_y`; the restart chip shows on every device, the pause chip on touch). Place readouts in `_layout_*()` with `_box()` / `_span()` /
   `_font()`, which apply it, never by setting offsets or font sizes directly.
 - **Polish stays minimal** (the user, 2026-11-23: "dont go overboard ... keep it minimal in
   taste and smooth and high resolution"): short eased tweens (0.2-0.45 s, back-out for things

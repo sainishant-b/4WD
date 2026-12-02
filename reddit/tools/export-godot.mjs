@@ -175,9 +175,22 @@ const ENGINE_JS = 'index.js';
 const NEW_SOURCE = 'this._source.buffer=this.getSample().getAudioBuffer();';
 const SYNC_RATE = '_syncPlaybackRate(){';
 const RESTART_AT_END = 'case"forward":case"backward":self.restart();break;';
+// It also loops only from the sound's `loop_begin` (Web Audio's `loopStart`):
+// a web build makes each sound's browser buffer by running it through Godot's
+// resampler from silence (audio_driver_web.cpp register_sample), so its first
+// few samples come out wrong, and looping from the very start repeated them,
+// a click every time round (2026-12-02, the user: "static clicking" in the
+// engine). Our looping sounds start with a lead-in for that (PRE_ROLL in
+// tools/generate_sfx.py). A loop must run to the sound's last sample: the loop
+// is the buffer's last (loop_end - loop_begin) / loop_end of its length,
+// rounded to whole samples (Godot cuts the buffer to whole samples itself).
 const LOOP_NATIVELY =
   '/* fourwd: loops natively (reddit/tools/export-godot.mjs) */' +
-  '_loopNatively(){if(this.getSample().loopMode==="forward"){this._source.loop=true}this._syncPlaybackRate()}';
+  '_loopNatively(){const sample=this.getSample();if(sample.loopMode==="forward"){this._source.loop=true;' +
+  'const buffer=this._source.buffer;if(buffer!=null&&sample.loopBegin>0&&sample.loopEnd>sample.loopBegin){' +
+  'const period=Math.round(buffer.length*(sample.loopEnd-sample.loopBegin)/sample.loopEnd);' +
+  'if(period>0&&period<buffer.length){this._source.loopStart=(buffer.length-period)/buffer.sampleRate;' +
+  'this._source.loopEnd=buffer.length/buffer.sampleRate}}}this._syncPlaybackRate()}';
 const engineJs = readFileSync(join(publicDir, ENGINE_JS), 'utf8');
 const occurrences = (text, part) => text.split(part).length - 1;
 if (
