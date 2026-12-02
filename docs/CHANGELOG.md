@@ -2,6 +2,22 @@
 
 Running history of major changes. Newest on top. See `CLAUDE.md` for when to add an entry.
 
+## 2026-12-02
+
+- **No more clicking over the engine on the web, and the crash grinding stops.** *Why:* the
+  user: "static clicking noise with the car engine noise, why is that happening", and "after the
+  crash the car still makes noise indefinetly, make stop after a sec".
+  - *Clicking:* Godot's web build sets a sample's volume as an instant jump of the browser's
+    gain (`SampleNodeBus.setVolume`), where its own mixer ramps it. The engine's loops change
+    volume nearly every frame while revving (rev, load, the crossfade between loops), so the
+    jumps made a zipper of small clicks. `reddit/tools/export-godot.mjs` now patches `index.js`
+    (`GLIDE`): a sound's first volume is set at once, every later one glides there over ~12 ms
+    (`setTargetAtTime`). The export stops if that code changes.
+  - *Crash noise:* the wall-scrape loop and its sparks were only ever stopped from the car's
+    physics step, which a game over (and the pause menu) switches off, so a scrape caught by it
+    ground on forever. `car_fx.gd` `_process` now stops the sparks at once and fades the grinding
+    out over `STOP_FADE` (1 s) once the car has stopped. `tests/rules_test.gd` checks it.
+
 ## 2026-12-01
 
 - **Wall-hit sparks fire only where the car hit; U mutes; smoke colours in the palette.**

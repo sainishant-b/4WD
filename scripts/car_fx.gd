@@ -1,6 +1,10 @@
 extends Node2D
 ## The player's car's effects and sounds (car.gd adds it as "Fx" and calls in):
-##  - `contact`: sparks off a wall while the car scrapes it, and a grinding sound;
+##  - `contact`: sparks off a wall while the car scrapes it, and a grinding sound
+##    (a loop, stopped by `update` once the scraping ends; if the car stops
+##    mid-scrape, at game over or on pause, `_process` fades it out over
+##    `STOP_FADE` s instead: 2026-12-01, the user: "after the crash the car still
+##    makes noise indefinetly");
 ##  - `crash`: a counted wall hit: a burst of sparks, flying bits and a crunch;
 ##  - `update` (every physics step): tyre smoke on a slide, red light trails off
 ##    the tail lights when fast, and speed lines streaming past the screen;
@@ -16,6 +20,8 @@ extends Node2D
 
 const TRAIL_POINTS := 16
 const SPEED_LINES := 18
+const SCRAPE_DB := -12.0      # the grinding loop's volume
+const STOP_FADE := 1.0        # s it fades over once the car stops mid-scrape
 
 var car: CharacterBody2D
 
@@ -29,6 +35,7 @@ var _lines: Array = []           # speed lines: [Vector2 pos, float length]
 var _line_k := 0.0               # 0..1, how strongly the speed lines show
 var _line_dir := Vector2.UP      # which way the world streams past (car space)
 var _since_contact := 1.0
+var _stopped_t := 0.0            # s since the car stopped with a scrape still going
 var _sfx := {}
 var _add: CanvasItemMaterial
 var _line_tex: GradientTexture2D  # clear - white - clear across, for the speed lines
@@ -116,7 +123,7 @@ func _ready() -> void:
 	_line_tex.height = 1
 	z_index = 5   # the speed lines draw over the road and the car
 
-	for spec in [["scrape", -12.0], ["crash", -2.0], ["boost", -4.0], ["jump", -6.0], ["land", -5.0]]:
+	for spec in [["scrape", SCRAPE_DB], ["crash", -2.0], ["boost", -4.0], ["jump", -6.0], ["land", -5.0]]:
 		var player := AudioStreamPlayer.new()
 		var stream: Resource = load("res://audio/%s.wav" % spec[0])
 		if stream is AudioStreamWAV and spec[0] == "scrape":
@@ -226,7 +233,29 @@ func contact(point: Vector2, normal: Vector2, velocity: Vector2) -> void:
 	var scrape: AudioStreamPlayer = _sfx["scrape"]
 	if scrape.stream != null and not scrape.playing:
 		scrape.pitch_scale = randf_range(0.9, 1.15)
+		scrape.volume_db = SCRAPE_DB
 		scrape.play()
+
+
+## The car's physics step drives everything here, so when it is switched off
+## mid-scrape (game over, the pause menu) nothing would stop the grinding loop
+## or the sparks: they ran on forever. Here they end on their own: the sparks
+## at once, the grinding faded out over STOP_FADE s.
+func _process(delta: float) -> void:
+	if car == null or car.is_physics_processing():
+		_stopped_t = 0.0
+		return
+	_sparks.emitting = false
+	var scrape: AudioStreamPlayer = _sfx.get("scrape")
+	if scrape == null or not scrape.playing:
+		return
+	_stopped_t += delta
+	var left := 1.0 - _stopped_t / STOP_FADE
+	if left <= 0.0:
+		scrape.stop()
+		scrape.volume_db = SCRAPE_DB
+	else:
+		scrape.volume_db = SCRAPE_DB + linear_to_db(left)
 
 
 ## A counted wall hit: the big burst.

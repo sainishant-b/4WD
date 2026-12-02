@@ -208,6 +208,15 @@ func _run() -> void:
 		hud._results_overlay.visible and hud._results_title.text == "GAME OVER" and not hud._results_next.visible,
 		"title=%s" % hud._results_title.text)
 	_check("the car is stopped", not _car.is_physics_processing())
+	var fx = _car.get_node("Fx")
+	fx.contact(_car.global_position, Vector2.RIGHT, Vector2(0, -300))   # still grinding along the wall
+	var scrape: AudioStreamPlayer = fx._sfx["scrape"]
+	_check("a scrape caught by the game over starts", scrape.playing and fx._sparks.emitting)
+	for i in int(fx.STOP_FADE * 60.0) + 6:
+		await process_frame
+	_check("... and is gone a second later, sparks and all (it ran on forever)",
+		not scrape.playing and not fx._sparks.emitting and is_equal_approx(scrape.volume_db, fx.SCRAPE_DB),
+		"playing=%s sparks=%s db=%.1f" % [scrape.playing, fx._sparks.emitting, scrape.volume_db])
 
 	await _ram(0.10, 1.0, 20)
 	_check("nothing more is counted after game over", _race._wall_touches == 5, "hits=%d" % _race._wall_touches)

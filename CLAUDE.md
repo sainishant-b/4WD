@@ -81,7 +81,9 @@ entry. When in doubt, add one — short is fine.
   Reddit web view's own storage can be lost.
 - `scripts/` — `car.gd` (physics; emits `wall_touched` once per new wall contact;
   `hit_boost_pad()`, the unused `hit_cone()` + `jump()`), `car_look.gd` (draws the car),
-  `car_fx.gd` (sparks, crash burst, smoke, trails, speed lines and their sounds),
+  `car_fx.gd` (sparks, crash burst, smoke, trails, speed lines and their sounds; the wall-scrape
+  loop and sparks end by themselves within `STOP_FADE` s when the car's physics stops, as at
+  game over or pause, or they ran on forever),
   `boost_pad.gd` (the track's boost pads), `game.gd` (race controller: countdown, lap logic,
   splits/delta, wall-hit count + game over, finish, pause), `leaderboard.gd` (`Leaderboard`
   autoload: Appwrite client), `leaderboard_ui.gd` (leaderboard screen), `avatar_badge.gd`
@@ -169,7 +171,10 @@ entry. When in doubt, add one — short is fine.
   starve it); the export stops if the worklet's code changes. It also patches Godot's
   `index.js` (`LOOP_NATIVELY`) so a looping sample loops on Web Audio's own `loop`: Godot's web
   build restarted it from the main thread's "ended" event, a gap each time round (2026-12-01,
-  the user: the engine broke "every second"; its loops are ~1 s). The engine is cached
+  the user: the engine broke "every second"; its loops are ~1 s), and (`GLIDE`) so a sound's
+  volume glides to a new level over ~12 ms: Godot's web build jumped the browser's gain at once,
+  and the engine, whose volume moves nearly every frame while revving, crackled with it
+  (2026-12-02, the user: "static clicking noise"). The engine is cached
   under a hash of the engine alone (`ENGINE_VERSION`) and `index.pck` under a hash of the game
   (`GAME_VERSION`) (2026-11-30, the user: "the loading time has increased by a lot"). **That
   split saves nothing on Reddit:** Reddit serves each app version from its own web address

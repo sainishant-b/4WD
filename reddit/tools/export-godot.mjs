@@ -17,7 +17,8 @@
 //
 // Godot's audio worklet is patched to ask the main thread for audio in batches
 // (see ASK_IN_BATCHES below: the mixer there only ever mixes silence here),
-// and its index.js so a looping sound loops without a gap (LOOP_NATIVELY).
+// and its index.js so a looping sound loops without a gap (LOOP_NATIVELY) and
+// a sound's volume glides to a new level instead of jumping (GLIDE).
 //
 // Usage: node tools/export-godot.mjs
 //   GODOT=<path to a Godot 4 editor binary> overrides the lookup below.
@@ -186,11 +187,32 @@ if (
 ) {
   throw new Error(`${ENGINE_JS} has changed since this script was written: re-check its sample-looping patch.`);
 }
+
+// Godot's web samples take every volume change as an instant jump of the
+// browser's gain (SampleNodeBus.setVolume sets each channel's `gain.value`),
+// where Godot's own mixer ramps it. The engine's loops change volume nearly
+// every frame while it revs (the rev, the load and the crossfade between
+// loops), so those jumps came out as a zipper of tiny clicks over the engine
+// (2026-12-02, the user: "static clicking noise with the car engine noise").
+// Patched so a sample's first volume is set at once (it starts at its own
+// level) and every later one glides there (`setTargetAtTime`, 12 ms). Same
+// exact-match rule as the patches above.
+const SET_VOLUME = 'setVolume(volume){if(volume.length!==GodotAudio.MAX_VOLUME_CHANNELS)';
+const SET_GAIN = /this\._(l|r|sl|sr|c|lfe)\.gain\.value=(volume\[GodotAudio\.GodotChannel\.CHANNEL_(?:L|R|SL|SR|C|LFE)\]\?\?0)/g;
+const GLIDE =
+  '/* fourwd: volume glides (reddit/tools/export-godot.mjs) */' +
+  '_fwsGlide(param,value){if(!param.fwsSet){param.fwsSet=true;param.value=value;return}' +
+  'const now=GodotAudio.ctx.currentTime;param.cancelScheduledValues(now);param.setTargetAtTime(value,now,0.012)}';
+if (occurrences(engineJs, SET_VOLUME) !== 1 || (engineJs.match(SET_GAIN) ?? []).length !== 6) {
+  throw new Error(`${ENGINE_JS} has changed since this script was written: re-check its volume-glide patch.`);
+}
 writeFileSync(
   join(publicDir, ENGINE_JS),
   engineJs
     .replaceAll(NEW_SOURCE, `${NEW_SOURCE}this._loopNatively();`)
-    .replace(SYNC_RATE, `${LOOP_NATIVELY}${SYNC_RATE}`),
+    .replace(SYNC_RATE, `${LOOP_NATIVELY}${SYNC_RATE}`)
+    .replace(SET_VOLUME, `${GLIDE}${SET_VOLUME}`)
+    .replace(SET_GAIN, 'this._fwsGlide(this._$1.gain,$2)'),
 );
 
 const html = readFileSync(join(exportDir, 'index.html'), 'utf8');
