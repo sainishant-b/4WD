@@ -4,6 +4,15 @@ Running history of major changes. Newest on top. See `CLAUDE.md` for when to add
 
 ## 2026-12-02
 
+- **A lighter road, so the tyres stand out.** *Why:* the user: a friend "is not able to
+  differentiate the track from the tyres". The tyres are near-black navy (`Palette.BLACK`) and
+  the asphalt was nearly as dark: 1.45:1 on the road, 1.2:1 on the strip beside each wall. The
+  asphalt is now a lighter slate (`Palette.ROAD` 63699c, `ROAD_EDGE` 5c6291, `ROAD_CROWN`
+  7075a4; were 2b3163 / 20254d / 353c72): the tyres are 3.4:1 on the road, 3.05:1 by the walls
+  and 4:1 on the crown, and the white limit line is still 5.2-5.8:1. The splash's circuit
+  (`splash.css` `--road`) and How to Play's road follow. A cream ring round each tyre was tried
+  first; the user preferred the lighter road.
+
 - **The engine's clicking found and gone; a restart button in the race; volume buttons no
   longer steer.** *Why:* the user: "the static clicking noises is still not fixed", "there
   should be a button to restart without clicking escape during the race", and "the car is

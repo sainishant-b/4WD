@@ -389,6 +389,10 @@ under the car (both removed that day); don't add readouts to the start.
 - **A tyre touching the white limit line is a wall hit** (the user asked): the car's collision
   box (`Car.tscn`, 38 x 60) covers the drawn tyres, and the limit line sits wholly outside the
   road so its inner edge is the wall. Keep the box matched to the car's drawing.
+  **The tyres must show against the road** (2026-12-02, the user: a friend could not tell the
+  dark tyres from the dark road; a cream ring round each tyre was tried and the user preferred
+  a lighter road): the near-black tyres are ~3:1 or more against every band of the asphalt
+  (`Palette.ROAD`, `ROAD_EDGE`, `ROAD_CROWN`). Don't darken the road back.
 - **Keep the car planted** (the user found it drifted into walls): `car.gd` `traction` pulls the
   sideways slide toward the wheels' no-slip motion (30/s); grip 1400, rear stiffer than front. Don't
   loosen these without asking. There is no handbrake / drift any more (2026-11-25).
@@ -427,7 +431,7 @@ under the car (both removed that day); don't add readouts to the start.
   (`Layout.PORTRAIT_CONTENT_WIDTH` = 398 is the safe content width). Godot's stock Controls follow
   one pointer only, so anything needing two fingers must read `InputEventScreenTouch`/`Drag`.
 - **The race is a night circuit** (2026-11-22; the user asked for an art style, "minimalist or very
-  stylish", and left the pick to Claude): dark asphalt (`Palette.ROAD*`), glowing limit lines,
+  stylish", and left the pick to Claude): slate asphalt (`Palette.ROAD*`, lightened 2026-12-02), glowing limit lines,
   lamps with warm light pools (`Palette.LAMP`), tyre stacks, a grandstand and gantry at the start,
   an open-wheel racer with headlights and underglow. Glows are additive sprites/lines
   (`CanvasItemMaterial.BLEND_MODE_ADD`), never a WorldEnvironment (the Compatibility renderer has

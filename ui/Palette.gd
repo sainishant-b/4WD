@@ -61,11 +61,15 @@ const TEXT_ON_POP      := Color("ffffff")
 const TRACK         := Color("1f9a4f")
 const TRACK_EDGE    := Color("17703a")
 const KERB          := Color("d9301a")   # alternates with white outside each wall
-# The race itself is a night circuit (2026-11-22): dark asphalt under warm lamp
+# The race itself is a night circuit (2026-11-22): slate asphalt under warm lamp
 # light, with glowing limit lines. TRACK stays the green of the maps and menus.
-const ROAD          := Color("2b3163")   # asphalt
-const ROAD_EDGE     := Color("20254d")   # the darker strip beside each wall
-const ROAD_CROWN    := Color("353c72")   # the lifted middle of the road
+# The asphalt was lightened on 2026-12-02 (the user: a friend could not tell the
+# tyres from the track): the near-black tyres (`BLACK`) are about 3:1 against
+# every band of it (1.2-1.7:1 before, at 2b3163 / 20254d / 353c72), and the
+# white limit line still about 5:1. Keep them so when retinting the road.
+const ROAD          := Color("63699c")   # asphalt
+const ROAD_EDGE     := Color("5c6291")   # the darker strip beside each wall
+const ROAD_CROWN    := Color("7075a4")   # the lifted middle of the road
 const LAMP          := Color("ffd98a")   # warm light pools from the track lamps
 const SMOKE         := Color(0.78, 0.82, 0.95, 0.32)  # tyre smoke on a slide (car_fx.gd), fading out
 const DUST          := Color(0.85, 0.88, 1.0, 0.45)   # the dust ring on landing (car_fx.gd), fading out

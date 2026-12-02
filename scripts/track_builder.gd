@@ -5,7 +5,8 @@ extends RefCounted
 ## drop shadow (so the road looks raised off the field), glowing limit lines,
 ## wall colliders on both edges, the checkpoint gates and any obstacles.
 ##
-## The look is a night circuit (2026-11-22): dark asphalt (`Palette.ROAD`) on the
+## The look is a night circuit (2026-11-22): slate asphalt (`Palette.ROAD`,
+## lightened 2026-12-02 so the dark tyres show against it) on the
 ## cobalt field, street lamps throwing warm pools of light along the road, tyre
 ## stacks on the outside of the tight bends, a grandstand and a lit gantry at
 ## the start. The track's boost pads go on the road too (gold chevrons,
