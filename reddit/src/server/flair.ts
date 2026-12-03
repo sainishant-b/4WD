@@ -98,7 +98,8 @@ export async function refreshStreakFlair(
 }
 
 /**
- * Once a day (the daily cron): a streak that has lapsed must not keep showing.
+ * Every hour (the daily-post cron; a flair that is already right is left alone):
+ * a streak that has lapsed must not keep showing.
  * Returns how many flairs changed. One player's failure does not stop the rest.
  */
 export async function refreshAllStreakFlairs(store: Store, sink: FlairSink, nowMs: number): Promise<number> {

@@ -1,6 +1,7 @@
 // Run with: npm test
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   DAILY_ID_BASE,
@@ -55,6 +56,21 @@ test('the next circuit is counted down to 00:00 UTC', async () => {
   const store = new MemoryStore();
   assert.equal((await getInit(store, 1, 'ana', DAY_1)).nextCircuitInMs, 12 * 3_600_000);
   assert.equal((await dailyRun(store, 1, 'ana', 60_000, DAY_1)).nextCircuitInMs, 12 * 3_600_000);
+});
+
+// devvit.json's cron is what puts each day's post up. Until 2026-12-03 it ran
+// once, at 00:00 UTC: one chance, on the day boundary itself. Daily Circuit #18
+// never went up, and nothing was logged (a run that did not happen, or came a
+// moment early and found the day before's post, leaves no trace).
+test('the daily post is tried every hour, clear of the day boundary', () => {
+  const config = JSON.parse(readFileSync(new URL('../../devvit.json', import.meta.url), 'utf8'));
+  const [minute = '', hour, ...rest] = String(config.scheduler.tasks['daily-post'].cron).split(' ');
+  assert.equal(hour, '*', 'every hour, so a run that is missed or fails is made up within the hour');
+  assert.deepEqual(rest, ['*', '*', '*'], 'every day');
+  assert.match(minute, /^\d+$/, 'one fixed minute past the hour');
+  const newDay = Date.UTC(2026, 11, 3);
+  const firstRun = newDay + Number(minute) * 60_000;
+  assert.equal(dayOf(firstRun - 60_000), dayOf(newDay), 'the day\'s first run, even a minute early, is on the new day');
 });
 
 test('every day has its own stable seed', () => {

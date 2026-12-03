@@ -1,7 +1,8 @@
 // Devvit server for fourwd.
 //
 //   /api/*       called by the web view (splash page and the Godot game)
-//   /internal/*  called by Reddit: menu action, install trigger, daily cron
+//   /internal/*  called by Reddit: menu action, install trigger, the hourly
+//                daily-post cron
 //
 // The rules live in daily.ts (boards, streaks, players' records, the podium
 // recap), flair.ts (the opt-in streak flair), avatars.ts (snoovatars on the
@@ -273,8 +274,16 @@ app.post('/internal/triggers/on-app-install', async (c) => {
   return c.json<TriggerResponse>({});
 });
 
+// Every hour at a minute past (devvit.json's cron), so the day's post goes up
+// at 00:01 UTC and a run that never comes or fails is made up within the hour.
+// Until 2026-12-03 this ran once, at 00:00 UTC: one chance a day, on the
+// boundary itself (a run a moment early finds the day before's post), and Daily
+// Circuit #18 never went up. Each post it makes is logged, so a missing day
+// shows in `devvit logs` as a gap.
 app.post('/internal/scheduler/daily-post', async (c) => {
-  await ensureDailyPost(dayOf(Date.now()));
+  const day = dayOf(Date.now());
+  const post = await ensureDailyPost(day);
+  if (post.created) console.log(`Daily Circuit #${day} posted: ${post.id}`);
   // A new day can end streaks: keep everyone's streak flair honest.
   try {
     await refreshAllStreakFlairs(redis, flairSink(context.subredditName), Date.now());

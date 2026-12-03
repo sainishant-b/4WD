@@ -2,6 +2,22 @@
 
 Running history of major changes. Newest on top. See `CLAUDE.md` for when to add an entry.
 
+## 2026-12-03
+
+- **The day's Reddit post is tried every hour, not once at midnight.** *Why:* the user: "the
+  game did not post todays track" (Daily Circuit #18, Thursday). The `daily-post` cron
+  (`reddit/devvit.json`) ran once a day at `0 0 * * *`: one chance, on the day boundary itself.
+  It was scheduled (Devvit logged "Cron task 'daily-post' scheduled." with v0.0.23 on 2026-12-02)
+  and logged no error, yet no post went up, and nothing showed why: the job logged only
+  failures. A run that never comes, fails, or arrives a moment before 00:00 by the server's
+  clock (it would find the day before's post and make none) cost the whole day. It now runs at
+  `1 * * * *`: the post goes up at 00:01 UTC, and any later run that finds it missing makes it
+  (`ensureDailyPost` posts only when `daypost:{day}` is empty, so the other 23 runs do nothing).
+  Each post it makes is logged ("Daily Circuit #n posted"), so a missed day shows in `devvit
+  logs` as a gap. The streak-flair refresh that rides on it runs hourly too and leaves a flair
+  that is already right alone. `daily.test.ts` checks the cron: every hour, clear of the
+  boundary.
+
 ## 2026-12-02
 
 - **A lighter road, so the tyres stand out.** *Why:* the user: a friend "is not able to
