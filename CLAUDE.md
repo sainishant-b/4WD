@@ -261,9 +261,10 @@ entry. When in doubt, add one — short is fine.
   `1 * * * *`; 2026-12-03, the user: "the game did not post todays track"): one run at 00:00 UTC
   was a single chance on the day boundary, and a day went by with no post and no trace.
   `ensureDailyPost` posts only when `daypost:{day}` is empty, so the extra runs do nothing.
-  Never move it back to one run a day or onto the hour. Each post made is logged
-  (`devvit logs fourwd_dev --since 1d`); a moderator can also post it from the subreddit's menu
-  ("Post today's Daily Circuit").
+  Never move it back to one run a day or onto the hour. Installing or upgrading the app
+  (`onAppUpgrade`) also posts it if missing, so a deploy puts a missed day right. Each post made
+  is logged (`devvit logs fourwd_dev --since 1d`, a `[DEBUG]` line); a moderator can also post
+  it from the subreddit's menu ("Post today's Daily Circuit").
   The game opens straight on Today's Circuit there (`main_menu.gd`, once per load via
   `Reddit.start_handled`); How to Play is behind its button, and in front of a player's first
   race only. The post's splash

@@ -18,6 +18,17 @@ Running history of major changes. Newest on top. See `CLAUDE.md` for when to add
   that is already right alone. `daily.test.ts` checks the cron: every hour, clear of the
   boundary.
 
+- **Installing or upgrading the app puts today's post up if it is missing.** *Why:* the user
+  wanted Daily Circuit #18 up at once, not at the next hourly run. `devvit.json` adds an
+  `onAppUpgrade` trigger (`/internal/triggers/on-app-upgrade`; Devvit's own upgrade handler,
+  which reschedules the cron, runs beside it) that calls `ensureDailyPost` as the install
+  trigger already did, so shipping a version also puts a missed day right. Installed as
+  v0.0.25 at 11:06 IST, it posted #18 at once (`t3_1yblzad`): the day's slot was still empty, so
+  the midnight run had made no post at all (not one that Reddit hid). The "posted" log moved
+  into `ensureDailyPost`, so every way a post is made is logged (it shows as `[DEBUG]` in
+  `devvit logs`). `daily.test.ts` also checks that `index.ts` serves every endpoint
+  `devvit.json` names.
+
 ## 2026-12-02
 
 - **A lighter road, so the tyres stand out.** *Why:* the user: a friend "is not able to

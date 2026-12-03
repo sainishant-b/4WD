@@ -73,6 +73,21 @@ test('the daily post is tried every hour, clear of the day boundary', () => {
   assert.equal(dayOf(firstRun - 60_000), dayOf(newDay), 'the day\'s first run, even a minute early, is on the new day');
 });
 
+// An install or an upgrade puts today's post up if it is missing, so shipping
+// a version also puts a missed day right (2026-12-03, the user: post #18 now).
+test('installs and upgrades post today\'s circuit; every endpoint in devvit.json is served', () => {
+  const config = JSON.parse(readFileSync(new URL('../../devvit.json', import.meta.url), 'utf8'));
+  const server = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+  assert.equal(config.triggers.onAppInstall, '/internal/triggers/on-app-install');
+  assert.equal(config.triggers.onAppUpgrade, '/internal/triggers/on-app-upgrade');
+  const endpoints: string[] = [
+    ...Object.values(config.triggers),
+    ...Object.values(config.scheduler.tasks).map((task) => (task as { endpoint: string }).endpoint),
+    ...config.menu.items.map((item: { endpoint: string }) => item.endpoint),
+  ] as string[];
+  for (const endpoint of endpoints) assert.ok(server.includes(`app.post('${endpoint}'`), `index.ts serves ${endpoint}`);
+});
+
 test('every day has its own stable seed', () => {
   assert.equal(seedOf(5), seedOf(5));
   const seeds = new Set(Array.from({ length: 365 }, (_, i) => seedOf(i + 1)));

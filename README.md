@@ -447,9 +447,10 @@ second: the car and its camera are drawn between steps, and nothing else is).
   fallback for browsers without `DecompressionStream`.
 - **Server** (`src/server`): `GET /api/init`, `POST /api/run`, `GET /api/leaderboard`, the
   results card's COMMENT (`/api/comment`) and JOIN (`/api/join`), an hourly cron (a minute past
-  the hour: the day's post goes up at 00:01 UTC, and a missed run is made up within the hour) and
-  a moderator menu item that create the day's post (with a pinned times-thread comment). Data
-  lives in Devvit's redis.
+  the hour: the day's post goes up at 00:01 UTC, and a missed run is made up within the hour),
+  the install and upgrade triggers (a deploy puts a missing post up at once) and a moderator menu
+  item that create the day's post (with a pinned times-thread comment). Data lives in Devvit's
+  redis.
 - **Game ↔ server bridge:** `game.ts` exposes `window.FWS` (`init` JSON + `request(...)`, and
   `login()` / `share()` / `comment()` for Reddit's prompts and the COMMENT sheet); the Godot side
   reaches it with `JavaScriptBridge.get_interface("FWS")` (`scripts/reddit.gd`) to read the day,

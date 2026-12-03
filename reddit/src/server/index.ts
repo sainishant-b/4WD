@@ -1,8 +1,8 @@
 // Devvit server for fourwd.
 //
 //   /api/*       called by the web view (splash page and the Godot game)
-//   /internal/*  called by Reddit: menu action, install trigger, the hourly
-//                daily-post cron
+//   /internal/*  called by Reddit: menu action, install and upgrade triggers,
+//                the hourly daily-post cron
 //
 // The rules live in daily.ts (boards, streaks, players' records, the podium
 // recap), flair.ts (the opt-in streak flair), avatars.ts (snoovatars on the
@@ -225,9 +225,10 @@ app.post('/api/join', async (c) => {
 
 /**
  * Creates the post for `day` unless one already exists. The cron job, the
- * install trigger and the menu action can all race to call this. The day
- * before has ended by then, so its winner (and on a Monday the week's) is
- * counted in their record first (once: tallyDay remembers).
+ * install and upgrade triggers and the menu action can all race to call this.
+ * The day before has ended by then, so its winner (and on a Monday the week's)
+ * is counted in their record first (once: tallyDay remembers). Each post made
+ * is logged, so a day without one shows in `devvit logs` as a gap.
  */
 async function ensureDailyPost(day: number): Promise<{ id: string; created: boolean }> {
   try {
@@ -248,6 +249,7 @@ async function ensureDailyPost(day: number): Promise<{ id: string; created: bool
     },
   });
   await redis.set(dayPostKey(day), post.id);
+  console.log(`Daily Circuit #${day} posted: ${post.id}`);
   try {
     await ensureTimesThread(post.id, day);
   } catch (error) {
@@ -274,16 +276,21 @@ app.post('/internal/triggers/on-app-install', async (c) => {
   return c.json<TriggerResponse>({});
 });
 
+// A new version installed: today's post goes up at once if it is missing, so
+// shipping a version also puts a missed day right (2026-12-03, Daily Circuit
+// #18). Devvit's own upgrade handler reschedules the cron beside this one.
+app.post('/internal/triggers/on-app-upgrade', async (c) => {
+  await ensureDailyPost(dayOf(Date.now()));
+  return c.json<TriggerResponse>({});
+});
+
 // Every hour at a minute past (devvit.json's cron), so the day's post goes up
 // at 00:01 UTC and a run that never comes or fails is made up within the hour.
 // Until 2026-12-03 this ran once, at 00:00 UTC: one chance a day, on the
 // boundary itself (a run a moment early finds the day before's post), and Daily
-// Circuit #18 never went up. Each post it makes is logged, so a missing day
-// shows in `devvit logs` as a gap.
+// Circuit #18 never went up.
 app.post('/internal/scheduler/daily-post', async (c) => {
-  const day = dayOf(Date.now());
-  const post = await ensureDailyPost(day);
-  if (post.created) console.log(`Daily Circuit #${day} posted: ${post.id}`);
+  await ensureDailyPost(dayOf(Date.now()));
   // A new day can end streaks: keep everyone's streak flair honest.
   try {
     await refreshAllStreakFlairs(redis, flairSink(context.subredditName), Date.now());

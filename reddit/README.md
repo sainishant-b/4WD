@@ -146,6 +146,7 @@ npm run upload         # build + devvit upload (private; do not publish during t
 | `POST /internal/scheduler/daily-post` | Hourly cron, a minute past (`1 * * * *`): count the day before's winner (once), and if the day's post is not up yet, create it and its pinned times thread (with the day before's podium). The post goes up at 00:01 UTC; a missed run is made up within the hour, and each post made is logged |
 | `POST /internal/menu/post-create` | Moderator menu: create (or jump to) today's post |
 | `POST /internal/triggers/on-app-install` | Create today's post when the app is installed |
+| `POST /internal/triggers/on-app-upgrade` | Create today's post, if it is missing, when a new version is installed (so a deploy also puts a missed day right) |
 
 A post stores its day in `postData`, so older posts stay playable on their own circuit and board.
 Only a finish on the current UTC day extends a streak.
