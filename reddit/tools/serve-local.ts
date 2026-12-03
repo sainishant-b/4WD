@@ -25,6 +25,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type AvatarLookup, avatarsFor, withAvatars } from '../src/server/avatars.ts';
 import {
+  askedDay,
   dayOf,
   dayPostKey,
   getInit,
@@ -181,7 +182,7 @@ ${text}`);
   }
   if (path === '/api/leaderboard' && request.method === 'GET') {
     const board = await getLeaderboard(
-      store, day, username, query.get('board') ?? 'day', Number(query.get('limit')) || undefined,
+      store, askedDay(day, query.get('day'), day), username, query.get('board') ?? 'day', Number(query.get('limit')) || undefined,
     );
     return withAvatars(store, localAvatar, board, isLocalAvatar);
   }

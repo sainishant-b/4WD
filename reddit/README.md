@@ -43,6 +43,9 @@ the week's championship, and keep your streak going.
 - A **new circuit every day** at **00:00 UTC**, never repeated. The weekday sets how hard it is:
   **Monday is difficulty 1** (a wide, flowing loop), each day after is narrower and faster with
   more hairpins and esses, up to **Sunday's difficulty 7**.
+- **Earlier circuits:** on the level screen, the **◀ ▶** arrows (or the Left / Right keys) beside
+  the day step back to Daily Circuit #1 and forward to today. Race any of them from the card
+  itself: the time counts on that day's board and that week's points, but never your streak.
 - **TODAY**: fastest lap on today's circuit.
 - **WEEK**: the week's championship, Monday's circuit to Sunday's. Each day's top 10 score
   **25-18-15-12-10-8-6-4-2-1** points; most points wins the week (more wins breaks a tie). It
@@ -136,9 +139,9 @@ npm run upload         # build + devvit upload (private; do not publish during t
 
 | Route | Purpose |
 | --- | --- |
-| `GET /api/init` | Day, today's circuit (its id, and its outline for the splash), your best/rank/streak, top 10, time to the next circuit, the week strip (`week`) and your record (`career`) |
-| `POST /api/run` `{ levelId, timeMs }` | Record a finished race on the post's day's circuit (refused under half the circuit's gold time); returns your place today, streak, the week's standings, time to the next circuit |
-| `GET /api/leaderboard?board=week\|day&limit=<n>` | One board and your row |
+| `GET /api/init` | Day, `currentDay` (the newest day, for the card's arrows), today's circuit (its id, and its outline for the splash), your best/rank/streak, top 10, time to the next circuit, the week strip (`week`) and your record (`career`) |
+| `POST /api/run` `{ levelId, timeMs }` | Record a finished race on the circuit's own day (its id says which: 1000 + day; any day up to today; the streak only for today's; refused under half the circuit's gold time); returns your place on the day raced, streak, the week's standings, time to the next circuit |
+| `GET /api/leaderboard?board=week\|day&limit=<n>&day=<n>` | One board and your row; `day` (1 to today) asks for an earlier day's board and its week |
 | `POST /api/flair` `{ on }` | Opt-in streak flair on/off (saves and restores the player's own flair) |
 | `GET /api/comment` | The line COMMENT would post (shown before the player confirms) |
 | `POST /api/comment` `{ words? }` | Post the player's time as their comment: under the pinned times thread, or top-level with their words |

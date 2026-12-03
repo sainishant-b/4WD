@@ -25,6 +25,7 @@ import type {
 } from '../shared/api.ts';
 import { type AvatarLookup, avatarsFor, withAvatars } from './avatars.ts';
 import {
+  askedDay,
   dateOf,
   dayFromPostData,
   dayOf,
@@ -97,9 +98,10 @@ app.get('/api/init', async (c) => {
   });
 });
 
-// ?board=week|day  &limit=<rows, up to 50>
+// ?board=week|day  &limit=<rows, up to 50>  &day=<a day up to today; default the post's>
 app.get('/api/leaderboard', async (c) => {
-  const day = dayFromPostData(context.postData, Date.now());
+  const now = Date.now();
+  const day = askedDay(dayFromPostData(context.postData, now), c.req.query('day'), dayOf(now));
   const limit = Number(c.req.query('limit')) || undefined;
   const board = await getLeaderboard(redis, day, context.username ?? null, c.req.query('board') ?? 'day', limit);
   return c.json(await withAvatars(redis, snoovatar, board));

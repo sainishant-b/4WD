@@ -1362,14 +1362,15 @@ func show_daily_result(info: Dictionary) -> void:
 
 
 ## The SHARE / COMMENT / JOIN row. SHARE always (it works logged out too);
-## COMMENT once the time is on today's board (`rank` > 0); JOIN for a logged-in
+## COMMENT once the time is on the post's own day's board (`rank` > 0; never
+## for a past circuit, the thread is the post's); JOIN for a logged-in
 ## player who has not joined yet.
 func _show_social(accepted: bool, rank: int, players: int) -> void:
 	_last_rank = rank if accepted else 0
 	_last_players = players
 	_share_btn.visible = true
 	_share_btn.disabled = false
-	_comment_btn.visible = accepted and rank > 0
+	_comment_btn.visible = accepted and rank > 0 and Game.daily_day() == Reddit.day
 	_comment_btn.disabled = false
 	_comment_btn.text = "COMMENT"
 	_join_btn.visible = Reddit.username != "" and not Reddit.joined
@@ -1384,17 +1385,25 @@ const MEDAL_EMOJI := {"gold": "🥇", "silver": "🥈", "bronze": "🥉"}
 
 ## SHARE: Reddit's share sheet for this post, with the time, medal and place in
 ## it ("🥈 I drove fourwd Daily Circuit #14 in 0:41.23, #5 of 30 today. Can
-## you beat it?"; 🏁 without a medal).
+## you beat it?"; 🏁 without a medal). It names the circuit raced
+## (`Game.daily_day()`); a past one says "on day n" where today says "today".
 func share_text() -> String:
-	var circuit := "fourwd Daily Circuit #%d" % Reddit.day if Reddit.day > 0 else "fourwd"
+	var circuit := _circuit_name()
 	var text := "%s I drove %s in %s" % [MEDAL_EMOJI.get(_last_medal, "🏁"), circuit, Game.format_time(_last_time)]
 	if _last_rank > 0:
-		text += ", #%d of %d today" % [_last_rank, _last_players]
+		text += ", #%d of %d %s" % [_last_rank, _last_players,
+			"today" if Game.is_today_shown() else "on day %d" % Game.daily_day()]
 	return text + ". Can you beat it?"
 
 
+## "fourwd Daily Circuit #n" for the circuit raced, else just "fourwd".
+func _circuit_name() -> String:
+	var day := Game.daily_day()
+	return "fourwd Daily Circuit #%d" % day if day > 0 else "fourwd"
+
+
 func _on_share_pressed() -> void:
-	var circuit := "fourwd Daily Circuit #%d" % Reddit.day if Reddit.day > 0 else "fourwd"
+	var circuit := _circuit_name()
 	Reddit.share(circuit, share_text(), func(_result: String) -> void: pass)
 
 
@@ -1463,19 +1472,21 @@ func _set_rank(text: String, color: Color) -> void:
 	_daily_rank.add_theme_color_override("font_color", color)
 
 
-## Today's place on the gold plate: "#12", TODAY'S RANK, "of 340 racers". It
+## The raced day's place on the gold plate: "#12", TODAY'S RANK (DAY n RANK for
+## a past circuit), "of 340 racers". It
 ## pops in and the number rolls down to the place: from the old one, else from
 ## the back of the field. The top ten and first place say so.
 func _show_plate(rank: int, players: int, prev_rank := 0) -> void:
 	_daily_rank.visible = false
 	_rank_plate.visible = true
-	var when := "TODAY" if Reddit.is_today else "ON DAY %d" % Reddit.day
+	var today := Game.is_today_shown()
+	var when := "TODAY" if today else "ON DAY %d" % Game.daily_day()
 	if rank == 1:
 		_rank_caption.text = "FASTEST " + when
 	elif rank <= 10:
 		_rank_caption.text = "TOP 10 " + when
 	else:
-		_rank_caption.text = "TODAY'S RANK" if Reddit.is_today else "DAY %d RANK" % Reddit.day
+		_rank_caption.text = "TODAY'S RANK" if today else "DAY %d RANK" % Game.daily_day()
 	_rank_of.text = "of %d racers" % players
 	var from := prev_rank if prev_rank > rank else maxi(players, rank)
 	_rank_num.custom_minimum_size.x = 0.0

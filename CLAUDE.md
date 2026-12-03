@@ -239,13 +239,21 @@ entry. When in doubt, add one — short is fine.
   with nothing saved. How to Play and the level screen read the number from that constant. `car.gd` merges a scrape or bounce into one touch. Single-player
   only.
 - **Reddit = a new circuit every day** (the user asked): inside a Reddit post the level screen
-  shows only today's generated circuit (`Game.daily_index()`, from `Reddit.day` /
+  shows only the post's day's generated circuit, with ◀ ▶ stepping to earlier ones (`Game.daily_index()`, from `Reddit.day` /
   `Reddit.daily_level_id`) with its diagram, "WEEKDAY · DIFFICULTY n/7" and DRIVE (ranked), and
   `Game.has_next_level()` is false; its CASUAL button opens the casual grid (the seven
-  hand-made maps, Next works). The ranked level progression is for desktop/Android. The day's
+  hand-made maps, Next works). **Earlier days are raced from the same card** (2026-12-03, the
+  user: "play the previous maps inside the games itself instead of going to a difference
+  post"): ◀ ▶ round the tag "DAY n · d MON" step `Game.shown_day` (0 = the post's day) back to
+  Daily Circuit #1 and forward to today (`Reddit.current_day`, from `/api/init`'s `currentDay`),
+  never a future day; the title says TODAY'S CIRCUIT / PAST CIRCUIT, and the results card,
+  share text and leaderboard's DAY tab name the day (COMMENT is hidden for a day that is not
+  the post's, which has its own times thread). The ranked level progression is for desktop/Android. The day's
   circuit is `levelOfDay` in `reddit/src/server/daily.ts` (1000 + day; past the bank, the
-  hand-made level of the UTC weekday; day 1 was a Monday), and the server takes a run only on
-  the post's day's circuit. Its board keys carry a tag (`BOARD_TAG` in `daily.ts`: `daily2:`
+  hand-made level of the UTC weekday; day 1 was a Monday), and the server files a run under its
+  circuit's day (`runDayOf`: 1000 + day; any day up to today, `/api/leaderboard` takes `&day=`,
+  `askedDay`), on that day's board and week points, and extends the streak only for today's
+  circuit. Its board keys carry a tag (`BOARD_TAG` in `daily.ts`: `daily2:`
   since 2026-11-30; `daily:`, `auto:`, `grip:`, `wide:`, `1lap:` before) so times from older tracks or
   older car physics never mix in; change the tag whenever the circuits or the car's speed
   change for everyone.
@@ -333,8 +341,8 @@ click and sticks a small key cap on its top-right corner (hidden on touch). Conv
 the gold primary (Play, DRIVE, Next, Leaderboard, NEXT card), Esc = back / close / resume, R =
 retry / restart / refresh, M = menu, a letter for the rest (C Casual, L Leaderboard, H How to
 Play, S Settings, Q Quit, E / M / H speeds, U the mute button on every screen), 1-7 levels,
-Left / Right boards (the leaderboard's real < > buttons, `bind_key(..., show_cap = false)`)
-and cards. A dialog (`UiFeel.MODAL_GROUP`: Pause, Results, Settings) shadows the keys behind
+Left / Right boards (the leaderboard's real < > buttons, `bind_key(..., show_cap = false)`),
+cards, and the days on Today's Circuit (its ◀ ▶, also no cap). A dialog (`UiFeel.MODAL_GROUP`: Pause, Results, Settings) shadows the keys behind
 it, except a button in `UiFeel.ANYWHERE_GROUP` (the mute button, drawn above them). R mid-race
 presses the HUD's restart chip (2026-12-02, the user: "a button to restart without clicking
 escape during the race"; until then R did nothing mid-race but on the pause menu or a stuck

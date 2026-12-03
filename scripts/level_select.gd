@@ -1,7 +1,8 @@
 extends Control
 ## Picks the circuit to race, in the mode `Game.casual` says.
 ##
-## Ranked inside a Reddit post it is "Today's circuit": the day's generated
+## Ranked inside a Reddit post it is the post's day's circuit ("Today's circuit",
+## with ◀ ▶ to step back to earlier days): the day's generated
 ## circuit (`Game.DAILY_SLOT`; difficulty 1 on Mondays up to 7 on Sundays),
 ## drawn as a diagram, with its top speed, your best, its medal times, a big DRIVE button,
 ## and Back, How to Play and Casual under it. It is the first screen a Reddit
@@ -23,7 +24,8 @@ extends Control
 ##
 ## Keys (UiFeel.bind_key, caps on the buttons): 1-7 race that level (open ones
 ## only), E / M / H pick the casual speed, Esc goes back; on Today's Circuit
-## Enter drives, H opens How to Play and C Casual.
+## Enter drives, H opens How to Play and C Casual, Left / Right step the day
+## (the arrows round the DAY tag: any earlier circuit, never a future day).
 
 
 func _ready() -> void:
@@ -141,7 +143,7 @@ func _speed_picker(narrow: bool) -> HBoxContainer:
 	return row
 
 
-## Reddit: today's one circuit. A tilted DAY tag and the title, then a cream
+## Reddit: the post's day's one circuit (◀ ▶ step to earlier days). A tilted DAY tag and the title, then a cream
 ## card: the track on a deep-blue screen, the weekday + the level's name with a
 ## 1 LAP tag, TOP SPEED and YOUR BEST tiles sunk into the card, and the medal
 ## times. Under it a full-width DRIVE, then Back, How to Play, Casual. On a phone
@@ -172,15 +174,24 @@ func _build_daily() -> void:
 	# The DAY tag and the title: stacked on a phone (the top-right corner is the
 	# mute button's), side by side on a desktop.
 	var title := Label.new()
-	title.text = "TODAY'S CIRCUIT"
+	title.text = "TODAY'S CIRCUIT" if Game.is_today_shown() else "PAST CIRCUIT"
 	title.add_theme_font_size_override("font_size", 34 if narrow else 44)
 	HudStyle.style_title(title)
+	if not narrow:
+		# The arrows sit beside the title: it keeps the width of the wider of its
+		# two wordings, so the back arrow stays under the pointer as the day steps.
+		var tfont := title.get_theme_font("font")
+		var tsize := title.get_theme_font_size("font_size")
+		var wide := 0.0
+		for w in ["TODAY'S CIRCUIT", "PAST CIRCUIT"]:
+			wide = maxf(wide, tfont.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, tsize).x)
+		title.custom_minimum_size.x = ceilf(wide) + 8.0
 	var head: BoxContainer = VBoxContainer.new() if narrow else HBoxContainer.new()
 	head.add_theme_constant_override("separation", 10 if narrow else 20)
 	if not narrow:
 		head.add_child(title)
-	if Reddit.day > 0:
-		head.add_child(HudStyle.tag("DAY %d" % Reddit.day, Palette.POP))
+	if Game.daily_day() > 0:
+		head.add_child(_day_row(Game.daily_day()))
 	if narrow:
 		head.add_child(title)
 	col.add_child(head)
@@ -236,6 +247,41 @@ func _build_daily() -> void:
 		side.add_child(gap)
 		side.add_child(drive)
 		side.add_child(buttons)
+
+
+## [<] DAY n · date [>]: the arrows step to the day before / after (disabled at
+## day 1 and at the newest day), then redraw the screen.
+func _day_row(day: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.add_child(_day_arrow(HudStyle.ICON_BACK, KEY_LEFT, day - 1, day <= 1))
+	var tag := HudStyle.tag("DAY %d · %s" % [day, Game.date_label(day)], Palette.POP)
+	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# Centred in a slot as wide as the longest tag, so the arrows never drift.
+	var slot := CenterContainer.new()
+	var font := get_theme_default_font()
+	slot.custom_minimum_size.x = ceilf(font.get_string_size("DAY 000 · 00 MMM", HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x) + 40.0
+	slot.add_child(tag)
+	row.add_child(slot)
+	row.add_child(_day_arrow(HudStyle.ICON_NEXT, KEY_RIGHT, day + 1, day >= Game.newest_day()))
+	return row
+
+
+## A cream arrow (as the leaderboard's) that shows day `to`.
+func _day_arrow(icon_path: String, key: Key, to: int, off: bool) -> Button:
+	var b := Button.new()
+	b.theme_type_variation = "ButtonGhost"
+	b.custom_minimum_size = Vector2(52, 46)
+	b.icon = HudStyle.icon(icon_path, Palette.TEXT, 22, 3.4)
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.expand_icon = false
+	b.focus_mode = Control.FOCUS_NONE
+	b.disabled = off
+	b.pressed.connect(func() -> void:
+		if Game.show_day(to):
+			_rebuild.call_deferred())
+	UiFeel.bind_key(b, [key], [], false)   # the arrow is its own key cap
+	return b
 
 
 ## The circuit's weekday and name with a 1 LAP tag, the TOP SPEED / YOUR BEST

@@ -124,6 +124,27 @@ export function levelOfDay(day: number): number {
   return LEVEL_IDS[weekdayOf(day) % LEVEL_IDS.length] as number;
 }
 
+/**
+ * The day a run belongs to: the day of the generated circuit `levelId` names,
+ * else the post's own day (which the caller then refuses unless the id is that
+ * day's). It lets a later post take times for an earlier circuit.
+ */
+export function runDayOf(postDay: number, levelId: unknown): number {
+  if (typeof levelId !== 'number') return postDay;
+  const day = levelId - DAILY_ID_BASE;
+  return hasDailyTrack(day) ? day : postDay;
+}
+
+/**
+ * The day a board is asked for: `asked` (a query string) when it is a whole
+ * number from 1 to today, else the post's own day, so a bad value never errors.
+ */
+export function askedDay(postDay: number, asked: unknown, today: number): number {
+  if (typeof asked !== 'string' || !/^\d+$/.test(asked)) return postDay;
+  const day = Number(asked);
+  return day >= 1 && day <= today ? day : postDay;
+}
+
 /** `day`'s generated circuit's medal times in ms (gold, silver, bronze), or null. */
 function medalTimesOf(day: number): [number, number, number] | null {
   if (!hasDailyTrack(day)) return null;
@@ -415,6 +436,7 @@ export async function getInit(
     seed: seedOf(day),
     date: dateOf(day),
     isToday: day === today,
+    currentDay: today,
     levelId: levelOfDay(day),
     today: circuitOfDay(day),
     username,
@@ -433,7 +455,7 @@ export async function getInit(
   };
 }
 
-/** One leaderboard: `day` (this post's day's times) or `week` (anything else). */
+/** One leaderboard: `day` (the asked day's times) or `week` (anything else). */
 export async function getLeaderboard(
   store: Store,
   day: number,
@@ -463,21 +485,22 @@ export function isValidTime(timeMs: unknown, day: number): timeMs is number {
 }
 
 /**
- * Records a finished race on `levelId`, which must be `day`'s circuit (a
- * Reddit post races only its day's). The day board keeps the player's best
+ * Records a finished race on `levelId`, which must be a generated circuit of
+ * any day from 1 to today (`runDayOf`; a later day is refused). The day board keeps the player's best
  * time; the streak advances on the first finish of the current day only, so
- * replaying an old post never extends it. The player's record counts the
+ * raced on an earlier day it never extends it. The player's record counts the
  * circuit on its first finish and keeps one medal per circuit, its best. The
  * week's championship is worked out from the day boards when read.
  */
 export async function submitRun(
   store: Store,
-  day: number,
+  postDay: number,
   username: string | null,
   levelId: unknown,
   timeMs: unknown,
   nowMs: number,
 ): Promise<RunResponse> {
+  const day = runDayOf(postDay, levelId);
   const today = dayOf(nowMs);
   const valid =
     username !== null && username !== '' && isValidTime(timeMs, day) && levelId === levelOfDay(day) && day <= today;

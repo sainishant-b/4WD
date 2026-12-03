@@ -18,7 +18,7 @@ extends Node
 ## track every day from `DAILY_BANK` (made by tools/daily_tracks.gd), its
 ## difficulty set by the weekday (Monday tier 1, the easiest ... Sunday tier 7).
 ## It sits in the slot after the seven levels (`DAILY_SLOT`), so everything that
-## takes a level slot works on it; `daily_index()` loads it for the post's day.
+## takes a level slot works on it; `daily_index()` loads it for the day shown.
 
 const SAVE_PATH := "user://save.json"
 
@@ -229,9 +229,16 @@ const DAILY_BANK := "res://data/daily_tracks.json"
 const DAILY_SLOT := 7
 ## A daily circuit's permanent id is this plus its day number.
 const DAILY_ID_BASE := 1000
+## Daily Circuit #1 (a Monday) as a UTC unix time; `date_label()` counts from it.
+const DAY_ONE_UNIX := 1794787200   # 2026-11-16 00:00 UTC, Daily Circuit #1
+## Three-letter month names for `date_label()`.
+const MONTHS := ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 ## The loaded daily circuit: a level dict like LEVELS' (plus "day", "tier",
 ## "weekday"), or empty.
 var daily: Dictionary = {}
+## The day Today's Circuit shows when the player has stepped to another one
+## (the arrows on its card); 0 = the post's own day (`Reddit.day`).
+var shown_day: int = 0
 var _bank: Array = []
 
 
@@ -298,7 +305,11 @@ var race_after_instructions := false
 ## it has been finished. Derived from the saved records, so it survives
 ## reordering. Inside a Reddit post the day's featured circuit is always open
 ## too, so everyone can play the daily challenge. Casual: every map is open.
+## The slot holding a Daily Circuit (`DAILY_SLOT`) is open in a Reddit post for
+## every day the arrows can show.
 func is_unlocked(idx: int) -> bool:
+	if idx == DAILY_SLOT and Reddit.is_available():
+		return true
 	return casual or idx <= 0 or best_time(idx - 1) > 0.0 or Reddit.daily_level_id == level_id(idx)
 
 
@@ -523,11 +534,46 @@ func set_casual_speed(speed: int) -> void:
 	save_progress()
 
 
-## Slot of today's featured circuit inside a Reddit post, or -1 (not on Reddit,
+## The Daily Circuit number Today's Circuit shows: the one the player stepped to
+## (`shown_day`), else the post's day.
+func daily_day() -> int:
+	return shown_day if shown_day > 0 else Reddit.day
+
+
+## The newest day a player may open: the real today, never a later one (an older
+## post still lists up to the real today).
+func newest_day() -> int:
+	return maxi(Reddit.current_day, Reddit.day)
+
+
+## Shows day `day` on Today's Circuit. The post's own day always works, any
+## other must be from 1 to `newest_day()` with a circuit in the bank. False (and
+## nothing changed) otherwise.
+func show_day(day: int) -> bool:
+	if day != Reddit.day and (day < 1 or day > newest_day() or daily_entry(day).is_empty()):
+		return false
+	shown_day = day
+	return true
+
+
+## True when the circuit shown is the real today's.
+func is_today_shown() -> bool:
+	return daily_day() == Reddit.current_day
+
+
+## A day's date as "17 NOV" (UTC; Daily Circuit #1 is 2026-11-16).
+func date_label(day: int) -> String:
+	var d := Time.get_datetime_dict_from_unix_time(DAY_ONE_UNIX + (day - 1) * 86400)
+	return "%d %s" % [int(d["day"]), String(MONTHS[int(d["month"]) - 1])]
+
+
+## Slot of the shown day's circuit (today's unless a player stepped back) inside a Reddit post, or -1 (not on Reddit,
 ## or the day's data has not arrived yet): `DAILY_SLOT` for a generated circuit
 ## (loaded here on first use), or one of the seven levels for a day the bank
 ## does not cover.
 func daily_index() -> int:
+	if daily_day() != Reddit.day:
+		return DAILY_SLOT if load_daily(daily_day()) else -1
 	if Reddit.daily_level_id == DAILY_ID_BASE + Reddit.day and load_daily(Reddit.day):
 		return DAILY_SLOT
 	for i in LEVELS.size():

@@ -4,6 +4,25 @@ Running history of major changes. Newest on top. See `CLAUDE.md` for when to add
 
 ## 2026-12-03
 
+- **Earlier daily circuits can be raced from the card inside the game.** *Why:* the user: "i
+  want the user to be able to play the previous maps inside the games itself instead of going to
+  a difference post". The Reddit level screen's tag ("DAY n · d MON") now sits between two
+  `ButtonGhost` arrows, ◀ ▶ (keys Left / Right, no cap): they step from the post's day back to
+  Daily Circuit #1 (2026-11-16) and forward to today, never a future day. The title reads
+  TODAY'S CIRCUIT or PAST CIRCUIT. The user picked arrows on the card over a week strip. The
+  screen keeps `Game.shown_day` (0 = the post's own day; `show_day()`, `daily_day()`,
+  `newest_day()`, `is_today_shown()`, `date_label()`) and `Reddit.current_day`, the newest day
+  the server says exists (`/api/init` sends `currentDay`). *Server:* a run is filed under the
+  day of the circuit the game sends (`runDayOf(postDay, levelId)`: 1000 + day), any day up to
+  today, so the time counts on that day's board and that week's points (the user chose "count
+  it"); it never touches the streak, except today's circuit raced inside an older post, which
+  extends it. `/api/leaderboard` takes `&day=n` (`askedDay`, 1..today). *Screens:* the results
+  card says "DAY n RANK" / "TOP 10 ON DAY n" and share says "on day d" instead of "today";
+  COMMENT is hidden for a day that is not the post's own (it posts into that post's times
+  thread); the leaderboard's tabs become WEEK (that day's week, "That week" in its status) and
+  "DAY n" (`Leaderboard.fetch_top` adds `&day=` for a shown past day). The splash's week strip
+  still opens past posts. `capture_screens.gd` adds a `-past-circuit` shot.
+
 - **The day's Reddit post is tried every hour, not once at midnight.** *Why:* the user: "the
   game did not post todays track" (Daily Circuit #18, Thursday). The `daily-post` cron
   (`reddit/devvit.json`) ran once a day at `0 0 * * *`: one chance, on the day boundary itself.

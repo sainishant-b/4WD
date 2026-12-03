@@ -37,6 +37,19 @@ func _frames(n: int) -> void:
 		await process_frame
 
 
+## A tap of `code` (down, then up), as a keyboard sends it.
+func _key(code: Key) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = true
+	Input.parse_input_event(e)
+	var up: InputEventKey = e.duplicate()
+	up.pressed = false
+	Input.parse_input_event(up)
+	await _frames(6)
+
+
 ## Answers like reddit/src/server/daily.ts would, from fixed data.
 func _server(method: String, path: String, body: Dictionary, done: Callable) -> void:
 	_calls.append([method, path, body])
@@ -324,6 +337,57 @@ func _run() -> void:
 	await _frames(4)
 	_check("Leaderboard opens on TODAY", current_scene.has_method("_board_title")
 		and current_scene._board_title(current_scene._board) == "TODAY")
+	print("results card on a past circuit")
+	game.show_day(1)
+	game.daily_index()
+	game.current_level = game.DAILY_SLOT
+	var runs_before: int = _calls.filter(func(c: Array) -> bool: return c[1] == "/api/run").size()
+	reddit.day_rank = 12   # the post's own place: a run on another day must not roll from it nor change it
+	change_scene_to_file("res://scenes/Main.tscn")
+	await _frames(4)
+	race = current_scene
+	hud = race.get_node("HUD")
+	race._elapsed = 61.5
+	race._best_lap_run = 20.1
+	race._finish()
+	await _frames(2)
+	var past_rolled: String = hud._rank_num.text
+	await _frames(70)
+	var run_calls: Array = _calls.filter(func(c: Array) -> bool: return c[1] == "/api/run")
+	_check("a finish on a past circuit posts that day's level id",
+		run_calls.size() == runs_before + 1 and run_calls[-1][2].get("levelId") == 1001, str(run_calls.slice(-1)))
+	_check("the plate names the raced day, rolling from the field size",
+		hud._rank_plate.visible and hud._rank_caption.text == "TOP 10 ON DAY 1" and hud._rank_num.text == "#3"
+		and past_rolled == "#41", "%s / %s" % [hud._rank_caption.text, past_rolled])
+	_check("a past circuit's run leaves the post's own place alone", reddit.day_rank == 12, str(reddit.day_rank))
+	_check("COMMENT is not offered for a past circuit, SHARE names it",
+		not hud._comment_btn.visible and hud._share_btn.visible and "Daily Circuit #1" in hud.share_text()
+		and "today" not in hud.share_text() and "#3 of 41" in hud.share_text(), hud.share_text())
+	change_scene_to_file("res://scenes/Main.tscn")
+	await _frames(4)
+	race = current_scene
+	race._elapsed = 61.5
+	race._best_lap_run = 20.1
+	race._finish()
+	await _frames(2)
+	run_calls = _calls.filter(func(c: Array) -> bool: return c[1] == "/api/run")
+	_check("a retry posts the same day's id again", run_calls.size() == runs_before + 2
+		and run_calls[-1][2].get("levelId") == 1001, str(run_calls.slice(-1)))
+	board.fetch_top(board.DAY)
+	await _frames(2)
+	_check("the DAY board asks for the shown day", _calls[-1][1] == "/api/leaderboard?board=day&limit=25&day=1",
+		_calls[-1][1])
+	board.fetch_top(board.WEEK)
+	await _frames(2)
+	_check("the WEEK board is that day's week", _calls[-1][1] == "/api/leaderboard?board=week&limit=25&day=1", _calls[-1][1])
+	hud = race.get_node("HUD")
+	hud.ui_action.emit("leaderboard")
+	await _frames(4)
+	_check("the Leaderboard screen titles it DAY 1", current_scene.has_method("_board_title")
+		and current_scene._board_title(1) == "DAY 1", "")
+	game.shown_day = 0
+	game.daily_index()
+
 	# Put the player's save back exactly as it was.
 	if had_save:
 		var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -349,10 +413,89 @@ func _run() -> void:
 		var labels: Array = current_scene.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
 		_check("... named with its weekday and difficulty", "TUESDAY · DIFFICULTY 2/7" in labels
 			and "CIRCUIT #2" in labels, str(labels))
-		_check("... with DRIVE, Back, How to Play and Casual, and no other level", texts.size() == 4
+		var plain: Array = texts.filter(func(t: String) -> bool: return t != "")
+		_check("... with DRIVE, Back, How to Play and Casual, and no other level", plain.size() == 4
 			and "DRIVE" in texts and "?  HOW TO PLAY" in texts and "Back" in texts and "CASUAL" in texts,
 			str(texts))
+		_check("... and the two arrows of the day (nothing else)", texts.size() - plain.size() == 2, str(texts))
 	_check("a finished daily circuit offers no next level", not game.has_next_level(game.DAILY_SLOT))
+
+	print("past circuits")
+	game.shown_day = 0
+	reddit.apply_init({"username": "local_driver", "day": 3, "levelId": game.DAILY_ID_BASE + 3,
+		"subreddit": "fourwd_test", "currentDay": 3})
+	_check("current_day reads currentDay", reddit.current_day == 3)
+	_check("show_day refuses day 0 and a future day", not game.show_day(0) and not game.show_day(4)
+		and game.daily_day() == 3)
+	_check("show_day(1) shows day 1's circuit, open to drive", game.show_day(1) and game.daily_day() == 1
+		and game.daily_index() == game.DAILY_SLOT and game.level_id(game.DAILY_SLOT) == 1001
+		and game.is_unlocked(game.DAILY_SLOT) and not game.is_today_shown())
+	_check("date_label is the day's UTC date", game.date_label(1) == "16 NOV" and game.date_label(3) == "18 NOV"
+		and game.date_label(16) == "1 DEC", game.date_label(16))
+	game.shown_day = 0
+	_check("shown_day 0 is the post's day", game.daily_day() == 3 and game.is_today_shown())
+	for size in [Vector2i(1280, 720), Vector2i(390, 760)]:
+		root.size = size
+		game.shown_day = 0
+		change_scene_to_file("res://scenes/LevelSelect.tscn")
+		await _frames(4)
+		var labels: Array = current_scene.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+		_check("(%dx%d) day 3 reads TODAY'S CIRCUIT with its DAY tag" % [size.x, size.y],
+			"TODAY'S CIRCUIT" in labels and "DAY 3 · 18 NOV" in labels, str(labels))
+		var arrows: Array = current_scene.find_children("*", "Button", true, false).filter(
+			func(b: Button) -> bool: return b.text == "")
+		_check("... both arrows there, the next one off", arrows.size() == 2 and not arrows[0].disabled
+			and arrows[1].disabled, str(arrows.size()))
+		await _key(KEY_LEFT)
+		await _frames(4)
+		labels = current_scene.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+		_check("... Left steps back to a PAST CIRCUIT", "PAST CIRCUIT" in labels and "DAY 2 · 17 NOV" in labels
+			and "CIRCUIT #2" in labels and "TODAY'S CIRCUIT" not in labels, str(labels))
+		await _key(KEY_RIGHT)
+		await _frames(4)
+		await _key(KEY_RIGHT)
+		await _frames(4)
+		labels = current_scene.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+		arrows = current_scene.find_children("*", "Button", true, false).filter(
+			func(b: Button) -> bool: return b.text == "")
+		_check("... Right returns to day 3 and stops there", "TODAY'S CIRCUIT" in labels
+			and "DAY 3 · 18 NOV" in labels and arrows.size() == 2 and arrows[1].disabled, str(labels))
+	print("the arrows stay put as the day steps (1280x720)")
+	root.size = Vector2i(1280, 720)
+	game.shown_day = 0
+	reddit.apply_init({"username": "local_driver", "day": 12, "levelId": game.DAILY_ID_BASE + 12,
+		"subreddit": "fourwd_test", "currentDay": 12})
+	change_scene_to_file("res://scenes/LevelSelect.tscn")
+	await _frames(4)
+	var left_x: Array = []
+	var right_x: Array = []
+	for step in 4:   # day 12, 11, 10, 9
+		var ar: Array = current_scene.find_children("*", "Button", true, false).filter(
+			func(b: Button) -> bool: return b.text == "")
+		left_x.append(ar[0].global_position.x)
+		right_x.append(ar[1].global_position.x)
+		await _key(KEY_LEFT)
+		await _frames(4)
+	_check("the back arrow does not move between TODAY'S (12) and PAST (11)", is_equal_approx(left_x[0], left_x[1]),
+		str(left_x))
+	_check("the forward arrow does not move from DAY 10 to DAY 9", is_equal_approx(right_x[2], right_x[3]),
+		str(right_x))
+	_check("the back arrow holds still down the whole walk", is_equal_approx(left_x[1], left_x[3]), str(left_x))
+	_check("day 1 has its back arrow off", game.show_day(1))
+	change_scene_to_file("res://scenes/LevelSelect.tscn")
+	await _frames(4)
+	var ar1: Array = current_scene.find_children("*", "Button", true, false).filter(
+		func(b: Button) -> bool: return b.text == "")
+	_check("... on day 1 the back arrow is disabled", ar1[0].disabled and not ar1[1].disabled)
+	game.shown_day = 0
+	reddit.apply_init({"username": "local_driver", "day": 2, "levelId": game.DAILY_ID_BASE + 2,
+		"isToday": false, "currentDay": 5, "subreddit": "fourwd_test"})
+	_check("an older post: newest_day is the real today, and it can be shown",
+		game.newest_day() == 5 and game.show_day(5) and game.daily_day() == 5 and game.is_today_shown())
+	_check("... and the post's own day stays showable", game.show_day(2) and game.shown_day == 2)
+	game.shown_day = 0
+	reddit.apply_init({"username": "local_driver", "day": 2, "levelId": daily_id, "subreddit": "fourwd_test"})
+	game.daily_index()
 	game.casual = true
 	change_scene_to_file("res://scenes/LevelSelect.tscn")
 	await _frames(4)

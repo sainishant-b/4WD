@@ -5,8 +5,9 @@ extends Control
 ## Inside a Reddit post the boards are WEEK, the week's championship (each
 ## day's top 10 score points, Monday's circuit to Sunday's; most points on top),
 ## then TODAY (fastest on the day's circuit; the results card's Leaderboard
-## button opens here). The player is their Reddit account, and each row shows
-## the player's snoovatar (`AvatarBadge`; their initial when they have none).
+## button opens here). When a past circuit is the one shown (`Game.shown_day`)
+## that tab reads "DAY n" and lists that day's times. The player is their
+## Reddit account, and each row shows the player's snoovatar (`AvatarBadge`; their initial when they have none).
 ## Elsewhere (Appwrite) there is one board per level, initials only, and a box
 ## to type a display name.
 ##
@@ -230,7 +231,7 @@ func _board_title(at: int) -> String:
 	if _is_week(at):
 		return "WEEK"
 	if _is_day(at):
-		return "TODAY"
+		return "TODAY" if Game.is_today_shown() else "DAY %d" % Game.daily_day()
 	return String(Game.get_level(_boards[at])["name"]).to_upper()
 
 
@@ -306,7 +307,8 @@ func _summary(shown: int) -> String:
 	var info := Leaderboard.last_info
 	var text := ""
 	if _is_week(_board):
-		text = "This week, Monday to Sunday: each day's top 10 score 25-18-15-12-10-8-6-4-2-1."
+		var same_week := (Game.daily_day() - 1) / 7 == (Reddit.current_day - 1) / 7   # weeks run Monday-Sunday from Day 1
+		text = ("This week" if same_week else "That week") + ", Monday to Sunday: each day's top 10 score 25-18-15-12-10-8-6-4-2-1."
 		if Reddit.username != "":
 			var done := [int(info.get("week_done", 0)), int(info.get("week_total", 7))]
 			if int(info.get("me_rank", 0)) > 0:
@@ -320,8 +322,8 @@ func _summary(shown: int) -> String:
 	elif _is_day(_board):
 		var idx := Game.daily_index()
 		var level_name := String(Game.get_level(idx)["name"]) if idx >= 0 else "today's circuit"
-		text = "Fastest on %s %s. Top %d shown; the top 10 score WEEK points." % [
-			level_name, "today" if Reddit.is_today else "that day", shown]
+		text = "Fastest on %s%s. Top %d shown; the top 10 score WEEK points." % [
+			level_name, " today" if Game.is_today_shown() else ", day %d" % Game.daily_day(), shown]
 	else:
 		text = "Best time on this map. Top %d shown." % shown
 	if int(info.get("me_rank", 0)) > 0:

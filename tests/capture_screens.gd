@@ -2,8 +2,8 @@ extends SceneTree
 # Regenerates docs/screenshots/*.png: the race HUD (start lights, a boost pad, a
 # wall-hit warning, game over, the hairpin levels, stuck with RESTART up), the screen-change curtain, a
 # NEW BEST results card, the pause card, and every menu (main menu, settings,
-# How to Play, level select, and as shown inside a Reddit post today's circuit,
-# the results card and the leaderboard), at
+# How to Play, level select, and as shown inside a Reddit post today's circuit and
+# a past circuit (the arrows' card), the results card and the leaderboard), at
 # phone size (860x1520, i.e. the 430x760 layout at 2x), tablet size (the menus
 # and cards at an upright iPad's 820x1180) and desktop size.
 #
@@ -197,11 +197,19 @@ func _menus(prefix: String) -> void:
 	var reddit = root.get_node("/root/Reddit")
 	reddit.transport = _fake_server
 	reddit.avatar_transport = _fake_avatar
-	reddit.apply_init({"username": "local_driver", "day": 4, "levelId": _game.DAILY_ID_BASE + 4,
+	reddit.apply_init({"username": "local_driver", "day": 4, "currentDay": 4, "levelId": _game.DAILY_ID_BASE + 4,
 		"avatar": "https://i.redd.it/snoovatar/avatars/local_driver.png", "subreddit": "fourwd"})
 	change_scene_to_file("res://scenes/LevelSelect.tscn")   # Reddit: today's circuit only
 	await _frames(6)
 	await _shot(prefix + "-todays-circuit")
+	# The same screen stepped back a day (the arrows): a past circuit.
+	_game.show_day(3)
+	_game.daily_index()
+	change_scene_to_file("res://scenes/LevelSelect.tscn")
+	await _frames(6)
+	await _shot(prefix + "-past-circuit")
+	_game.shown_day = 0
+	_game.daily_index()
 	# Reddit's results card, filled by hand: finishing a race would write the save.
 	await _race(_game.DAILY_SLOT, 5)
 	var hud = current_scene.get_node("HUD")

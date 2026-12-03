@@ -111,6 +111,8 @@ export type InitResponse = {
   date: string;
   /** False when the post is an older circuit: still playable, no streak. */
   isToday: boolean;
+  /** Today's number (UTC), so the game knows which days are past. */
+  currentDay: number;
   /**
    * The permanent id of this day's circuit: 1000 + day for a generated one,
    * else (a day past the generated ones) one of the seven hand-made levels.
@@ -146,7 +148,7 @@ export type InitResponse = {
 
 /** POST /api/run — report a finished race. */
 export type RunRequest = {
-  /** Permanent id of the circuit raced: it must be the post's day's circuit. */
+  /** Permanent id of the circuit raced: any day's from 1 to today (never a later one). */
   levelId: number;
   timeMs: number;
 };
@@ -156,7 +158,7 @@ export type RunResponse = {
   accepted: boolean;
   /** True when this run beat the player's previous best on this day's circuit. */
   improved: boolean;
-  /** True when the run was on this day's circuit, so the day board and streak moved. */
+  /** True when the run was on this day's circuit, so the day board moved (the streak moves only for today's). */
   countsForDay: boolean;
   /** The viewer's line on this day's board. */
   me: Row | null;
@@ -218,7 +220,7 @@ export type JoinResponse = {
   error?: string;
 };
 
-/** GET /api/leaderboard?board=week|day[&limit=<n>] */
+/** GET /api/leaderboard?board=week|day[&limit=<n>][&day=<1 to today>] */
 export type LeaderboardResponse = Board & {
   day: number;
   /** How many of this week's circuits the viewer has a time on ... */

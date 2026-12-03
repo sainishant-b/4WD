@@ -8,8 +8,9 @@ extends Node
 ##    WEEK championship (each day's top 10 score 25-18-15-12-10-8-6-4-2-1
 ##    points, Monday to Sunday; most points first). Players are their Reddit
 ##    usernames, and rows carry their snoovatar URL when they have one.
-##    A finished race's answer (place today, streak, countdown) goes out on
-##    `run_recorded` for the results card.
+##    A finished race's answer (place on the raced day, streak, countdown) goes
+##    out on `run_recorded` for the results card; a past circuit's run is filed
+##    under its own day and leaves the post's place alone.
 ##  - **Appwrite** (everywhere else, if its IDs below are filled in): a tiny REST
 ##    client, one board per level, names typed on the Leaderboard screen.
 ##
@@ -102,7 +103,8 @@ func _documents_url() -> String:
 ## name is ignored: the server uses the logged-in account.
 func submit_score(player_name: String, level: int, time_ms: int) -> void:
 	if Reddit.is_available():
-		Reddit.request("POST", "/api/run", {"levelId": level, "timeMs": time_ms}, _on_reddit_run)
+		Reddit.request("POST", "/api/run", {"levelId": level, "timeMs": time_ms},
+				func(result: Variant) -> void: _on_reddit_run(result, level))
 		return
 	if not _appwrite_configured():
 		return
@@ -118,7 +120,10 @@ func submit_score(player_name: String, level: int, time_ms: int) -> void:
 		request_failed.emit("submit request error %d" % err)
 
 
-func _on_reddit_run(result: Variant) -> void:
+## `level` is the id the run was filed under: only the post's own circuit moves
+## the post's place (`Reddit.day_rank`); a past circuit's run has no earlier place.
+func _on_reddit_run(result: Variant, level: int = -1) -> void:
+	var is_post_day := level < 0 or level == Reddit.daily_level_id
 	if not (result is Dictionary):
 		request_failed.emit("no answer from Reddit")
 		run_recorded.emit({})
@@ -132,7 +137,7 @@ func _on_reddit_run(result: Variant) -> void:
 		"accepted": accepted,
 		"improved": bool(result.get("improved", false)),
 		"rank": int(me.get("rank", 0)) if me is Dictionary else 0,
-		"prev_rank": Reddit.day_rank,
+		"prev_rank": Reddit.day_rank if is_post_day else 0,
 		"players": int(result.get("players", 0)),
 		"streak": int(streak.get("current", 0)) if streak is Dictionary else 0,
 		"prev_streak": Reddit.streak,
@@ -142,7 +147,7 @@ func _on_reddit_run(result: Variant) -> void:
 		"flair_on": bool(result.get("flairOn", false)),
 	}
 	if accepted:
-		if bool(result.get("countsForDay", false)) and int(info["rank"]) > 0:
+		if is_post_day and bool(result.get("countsForDay", false)) and int(info["rank"]) > 0:
 			Reddit.day_rank = int(info["rank"])
 		Reddit.streak = int(info["streak"])
 	run_recorded.emit(info)
@@ -183,12 +188,16 @@ func _on_submit_done(_result: int, code: int, _h: PackedStringArray, _body: Pack
 ## level, time_ms, points, avatar }, best first and trimmed to `limit`. On
 ## WEEK, `points` ranks them (time_ms is 0); elsewhere points is 0. `avatar`
 ## is the player's snoovatar URL on Reddit ("" when they have none, and always
-## "" on Appwrite).
+## "" on Appwrite). On Reddit, DAY is the board of the circuit being shown
+## (`Game.daily_day()`), and WEEK is that day's week: a past circuit adds
+## `&day=n` to either request.
 func fetch_top(level: int, limit: int = 25) -> void:
 	_last_level = level
 	last_info = {}
 	if Reddit.is_available():
 		var path := "/api/leaderboard?board=%s&limit=%d" % ["day" if level == DAY else "week", limit]
+		if Game.daily_day() != Reddit.day:
+			path += "&day=%d" % Game.daily_day()   # a past circuit's day or its week
 		Reddit.request("GET", path, {}, func(result: Variant) -> void: _on_reddit_board(level, result))
 		return
 	if not _appwrite_configured() or level < 0:

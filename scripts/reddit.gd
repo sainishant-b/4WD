@@ -21,6 +21,7 @@ var username: String = ""       ## The player's Reddit name; "" when logged out.
 var avatar_url: String = ""     ## The player's snoovatar image URL; "" when none.
 var day: int = 0                ## Daily Circuit number of the post.
 var daily_level_id: int = -1    ## Permanent id of the level that is today's circuit.
+var current_day: int = 0        ## The real today's Daily Circuit number (the newest day a player may open); 0 = unknown.
 var is_today: bool = true       ## False on an older day's post (still playable, no streak).
 var flair_on: bool = false      ## The player has opted in to showing their streak as user flair.
 var joined: bool = false        ## The player tapped JOIN on a results card (not offered again).
@@ -91,6 +92,8 @@ func apply_init(data: Variant) -> void:
 	day = int(data.get("day", 0))
 	daily_level_id = int(data.get("levelId", -1))
 	is_today = bool(data.get("isToday", true))
+	# `currentDay` is the server's today; an older server sent only the post's.
+	current_day = int(data.get("currentDay", day if is_today else 0))
 	flair_on = bool(data.get("flairOn", false))
 	joined = bool(data.get("joined", false))
 	var sub: Variant = data.get("subreddit")

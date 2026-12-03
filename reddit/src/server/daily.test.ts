@@ -8,6 +8,7 @@ import {
   FLOOR_OF_GOLD,
   LEVEL_IDS,
   WEEK_POINTS,
+  askedDay,
   circuitOfDay,
   dateOf,
   dayFromPostData,
@@ -21,6 +22,7 @@ import {
   minTimeOf,
   readPlayer,
   recapOf,
+  runDayOf,
   tallyDay,
   weekDays,
   weekdayOf,
@@ -187,7 +189,7 @@ test('logged-out players, impossible times and other circuits are not stored', a
     const result = await dailyRun(store, 1, 'ana', bad, DAY_1);
     assert.equal(result.accepted, false, `time ${String(bad)}`);
   }
-  // Only the post's day's circuit counts: not a hand-made level, not another day's.
+  // Another day's circuit counts only up to today: not a hand-made level, not a future day's.
   for (const level of [0, 7, -1, '1001', undefined, null, 2.5, LEVEL_IDS[0], levelOfDay(2)]) {
     const result = await submitRun(store, 1, 'ana', level, 60_000, DAY_1);
     assert.equal(result.accepted, false, `level ${String(level)}`);
@@ -196,6 +198,53 @@ test('logged-out players, impossible times and other circuits are not stored', a
   assert.equal((await dailyRun(store, 2, 'ana', 60_000, DAY_1)).accepted, false, 'future day');
   assert.equal((await getInit(store, 1, 'ana', DAY_1)).players, 0);
   assert.equal((await getLeaderboard(store, 1, 'ana', 'week')).players, 0);
+});
+
+test('a past circuit raced in a later post goes on its own day, never the streak', async () => {
+  const store = new MemoryStore();
+  await dailyRun(store, 5, 'ana', 60_000, noonOf(5));
+  const result = await submitRun(store, 6, 'ana', levelOfDay(3), 50_000, noonOf(6));
+  assert.equal(result.accepted, true);
+  assert.deepEqual(result.me, { rank: 1, name: 'ana', timeMs: 50_000 });
+  assert.deepEqual(result.streak, { current: 1, best: 1 });
+  assert.equal((await getLeaderboard(store, 3, 'ana', 'day')).me?.timeMs, 50_000);
+  assert.equal((await getLeaderboard(store, 6, null, 'day')).players, 0);
+});
+
+test('a past circuit is judged against its own day’s floor, not the post’s', async () => {
+  assert.ok(minTimeOf(3) < 20_000 && 20_000 < minTimeOf(6), 'the times below sit between the two floors');
+  const store = new MemoryStore();
+  const between = await submitRun(store, 6, 'ana', levelOfDay(3), 20_000, noonOf(6));
+  assert.equal(between.accepted, true, 'above day 3’s floor, though under day 6’s');
+  const under = await submitRun(store, 6, 'ben', levelOfDay(3), minTimeOf(3) - 1, noonOf(6));
+  assert.equal(under.accepted, false, 'under day 3’s own floor');
+  assert.equal((await submitRun(store, 6, 'cy', levelOfDay(6), 20_000, noonOf(6))).accepted, false, 'day 6’s own floor still holds');
+});
+
+test('today’s circuit raced in an older post extends the streak', async () => {
+  const store = new MemoryStore();
+  await dailyRun(store, 5, 'ana', 60_000, noonOf(5));
+  const result = await submitRun(store, 2, 'ana', levelOfDay(6), 60_000, noonOf(6));
+  assert.deepEqual(result.streak, { current: 2, best: 2 });
+});
+
+test('a future day, day 0 and an id past the bank are refused', async () => {
+  const store = new MemoryStore();
+  for (const level of [levelOfDay(7), DAILY_ID_BASE, DAILY_ID_BASE + DAILY_TRACKS.length + 1]) {
+    const result = await submitRun(store, 6, 'ana', level, 60_000, noonOf(6));
+    assert.equal(result.accepted, false, `level ${level}`);
+  }
+});
+
+test('boards can be asked for any day up to today', () => {
+  assert.equal(askedDay(6, '3', 6), 3);
+  for (const bad of ['7', '0', 'x', '2.5', undefined, '-1']) assert.equal(askedDay(6, bad, 6), 6, String(bad));
+  assert.equal(runDayOf(6, levelOfDay(3)), 3);
+  assert.equal(runDayOf(6, 5), 6);
+});
+
+test('init tells the game today’s number', async () => {
+  assert.equal((await getInit(new MemoryStore(), 2, 'ana', noonOf(6))).currentDay, 6);
 });
 
 test('the week’s championship: each day’s top 10 score 25-18-15-12-10-8-6-4-2-1', async () => {

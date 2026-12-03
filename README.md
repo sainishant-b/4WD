@@ -190,8 +190,9 @@ the window is resized across the two.
   day's **generated** circuit (never repeated; its weekday sets its difficulty, 1 on Mondays up
   to 7 on Sundays) drawn as a diagram (`scripts/track_diagram.gd`: the road at true proportions,
   the chequered start line, a gold arrow for the direction), its top speed, your best, its medal
-  times, a big **DRIVE** button, and Back beside How to Play. No other circuit is offered there,
-  and the results card has no "Next". The seven levels below are the hand-made ones: the ranked
+  times, a big **DRIVE** button, and Back beside How to Play. The ◀ ▶ arrows (Left / Right) step back through earlier days' circuits, down to #1
+  (never a future day); a past run counts on that day's board, never the streak. The results
+  card has no "Next". The seven levels below are the hand-made ones: the ranked
   ladder on desktop and Android, and Casual everywhere.
 - **The daily circuits** come from `tools/daily_tracks.gd`, run once to make a bank of them
   (`data/daily_tracks.json` for the game, `reddit/src/server/daily-tracks.ts` for the server):

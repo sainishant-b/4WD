@@ -43,6 +43,9 @@ puzzle of when to pivot and when to crab.
 - **The week on the post:** the post shows Monday to Sunday with your medal on each circuit
   you raced; tap a day you missed to open its post and still score points for the week. Beside
   it, your record: circuits raced, gold, silver and bronze medals, days and weeks won.
+- **Earlier circuits inside the post:** arrows on the Today's Circuit card step back to any
+  earlier day and race it there, no post-hopping. The time counts on that day's board and
+  week, never the streak.
 - **Fair boards:** the server refuses any time under half the circuit's gold.
 - **Reddit-native competition:** players are their Reddit accounts. After a finish the results
   card shows your place on today's board ("#12 of 340 today", rolling down to it), a NEW BEST
@@ -142,7 +145,7 @@ puzzle of when to pivot and when to crab.
 ### What's next
 
 *[your words; ideas: a ghost car of your best lap (or of today's leader) to race against,
-past weeks' circuits, community-made circuits]*
+community-made circuits]*
 
 ## What changed since 11 Nov 2026 (the project existed before the hackathon)
 
